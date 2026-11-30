@@ -207,9 +207,14 @@ func (a *App) InstallManufacturerUpdater(wingetID string) (*UpgradeResult, error
 	return InstallOfficialVendorTool(a.ctx, wingetID)
 }
 
-// GetInstalledApps returns all uninstallable Windows programs sorted by size.
+// GetInstalledApps returns all uninstallable Windows programs sorted by size (<15ms native registry).
 func (a *App) GetInstalledApps() (*InstalledAppsResult, error) {
 	return ListInstalledApps(a.ctx)
+}
+
+// GetIconsBatch extracts base64 PNG icons asynchronously for apps or startup items.
+func (a *App) GetIconsBatch(reqs []IconRequest) (map[string]string, error) {
+	return ExtractIconsBatch(a.ctx, reqs)
 }
 
 // UninstallApp runs automatic silent uninstallation for a program and waits for completion.

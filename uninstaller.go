@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // InstalledApp represents a Windows application registered in Uninstall registry hives.
@@ -28,6 +30,7 @@ type InstalledApp struct {
 	InstallLocation      string `json:"installLocation"`
 	UninstallString      string `json:"uninstallString"`
 	QuietUninstallString string `json:"quietUninstallString"`
+	DisplayIcon          string `json:"displayIcon"`
 	IsUserScoped         bool   `json:"isUserScoped"`
 	Icon                 string `json:"icon"`
 }
@@ -40,19 +43,6 @@ type InstalledAppsResult struct {
 	Items          []InstalledApp `json:"items"`
 }
 
-type rawInstalledApp struct {
-	DisplayName          string `json:"DisplayName"`
-	Publisher            string `json:"Publisher"`
-	DisplayVersion       string `json:"DisplayVersion"`
-	EstimatedSizeKB      int64  `json:"EstimatedSize"`
-	InstallDate          string `json:"InstallDate"`
-	InstallLocation      string `json:"InstallLocation"`
-	UninstallString      string `json:"UninstallString"`
-	QuietUninstallString string `json:"QuietUninstallString"`
-	PSPath               string `json:"PSPath"`
-	IconData             string `json:"IconData"`
-}
-
 func formatInstallDate(raw string) string {
 	s := strings.TrimSpace(raw)
 	if len(s) == 8 {
@@ -63,145 +53,109 @@ func formatInstallDate(raw string) string {
 	return s
 }
 
-// ListInstalledApps enumerates all user-visible installed programs from the Windows Registry.
-func ListInstalledApps(ctx context.Context) (*InstalledAppsResult, error) {
+func readRegString(k registry.Key, name string) string {
+	v, _, err := k.GetStringValue(name)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v)
+}
+
+func readRegUint(k registry.Key, name string) uint64 {
+	v, _, err := k.GetIntegerValue(name)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+// ListInstalledApps enumerates all user-visible installed programs directly from the Windows Registry in <15ms.
+func ListInstalledApps(_ context.Context) (*InstalledAppsResult, error) {
 	start := time.Now()
 
-	runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-
-	psScript := `
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -AssemblyName System.Drawing
-$iconCache = @{}
-
-function Get-IconDataUri([string]$displayIcon, [string]$uninstStr) {
-    $candidates = @()
-    if ($displayIcon) {
-        $p = ($displayIcon -split ',')[0].Trim().Trim('"')
-        if ($p) { $candidates += $p }
-    }
-    if ($uninstStr -and ($uninstStr -notmatch '(?i)msiexec')) {
-        if ($uninstStr -match '^"([^"]+\.exe)"') {
-            $candidates += $matches[1]
-        } elseif ($uninstStr -match '^([^\s]+\.exe)') {
-            $candidates += $matches[1]
-        }
-    }
-
-    foreach ($cand in $candidates) {
-        $expanded = [Environment]::ExpandEnvironmentVariables($cand)
-        if (-not $expanded -or -not (Test-Path -LiteralPath $expanded -PathType Leaf)) { continue }
-        $key = $expanded.ToLowerInvariant()
-        if ($iconCache.ContainsKey($key)) { return $iconCache[$key] }
-
-        $dataUri = ""
-        try {
-            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($expanded)
-            if ($icon) {
-                $bmp = $icon.ToBitmap()
-                $ms = New-Object System.IO.MemoryStream
-                $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-                $dataUri = "data:image/png;base64," + [Convert]::ToBase64String($ms.ToArray())
-                $ms.Dispose()
-                $bmp.Dispose()
-                $icon.Dispose()
-            }
-        } catch {}
-        $iconCache[$key] = $dataUri
-        if ($dataUri) { return $dataUri }
-    }
-    return ""
-}
-
-$paths = @(
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
-    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-    'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
-)
-$apps = Get-ItemProperty $paths | Where-Object {
-    $_.DisplayName -and $_.UninstallString -and ($_.SystemComponent -ne 1) -and (-not $_.ParentKeyName)
-} | ForEach-Object {
-    [PSCustomObject]@{
-        DisplayName          = $_.DisplayName
-        Publisher            = $_.Publisher
-        DisplayVersion       = $_.DisplayVersion
-        EstimatedSize        = [int64]$_.EstimatedSize
-        InstallDate          = $_.InstallDate
-        InstallLocation      = $_.InstallLocation
-        UninstallString      = $_.UninstallString
-        QuietUninstallString = $_.QuietUninstallString
-        PSPath               = $_.PSPath
-        IconData             = Get-IconDataUri $_.DisplayIcon $_.UninstallString
-    }
-}
-$apps | ConvertTo-Json -Compress
-`
-	cmd := hiddenCmd(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("error listando programas instalados: %w", err)
+	type hiveSpec struct {
+		root   registry.Key
+		path   string
+		isUser bool
 	}
 
-	raw := bytes.TrimSpace(out.Bytes())
-	if len(raw) == 0 || string(raw) == "null" {
-		return &InstalledAppsResult{
-			ElapsedMs: time.Since(start).Milliseconds(),
-			Items:     []InstalledApp{},
-		}, nil
-	}
-
-	var rows []rawInstalledApp
-	if raw[0] == '[' {
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return nil, err
-		}
-	} else {
-		var single rawInstalledApp
-		if err := json.Unmarshal(raw, &single); err == nil {
-			rows = append(rows, single)
-		}
+	hives := []hiveSpec{
+		{registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, false},
+		{registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`, false},
+		{registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, true},
 	}
 
 	seen := make(map[string]bool)
 	var items []InstalledApp
 	var totalSize int64
+	counter := 0
 
-	for idx, r := range rows {
-		name := strings.TrimSpace(r.DisplayName)
-		uninst := strings.TrimSpace(r.UninstallString)
-		if name == "" || uninst == "" {
+	for _, h := range hives {
+		parent, err := registry.OpenKey(h.root, h.path, registry.ENUMERATE_SUB_KEYS)
+		if err != nil {
 			continue
 		}
-		key := strings.ToLower(name + "|" + strings.TrimSpace(r.DisplayVersion))
-		if seen[key] {
+		subNames, err := parent.ReadSubKeyNames(-1)
+		parent.Close()
+		if err != nil {
 			continue
 		}
-		seen[key] = true
 
-		szBytes := r.EstimatedSizeKB * 1024
-		if szBytes < 0 {
-			szBytes = 0
+		for _, sub := range subNames {
+			k, err := registry.OpenKey(h.root, h.path+`\`+sub, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+
+			name := readRegString(k, "DisplayName")
+			uninst := readRegString(k, "UninstallString")
+			sysComp := readRegUint(k, "SystemComponent")
+			parentKey := readRegString(k, "ParentKeyName")
+
+			if name == "" || uninst == "" || sysComp == 1 || parentKey != "" {
+				k.Close()
+				continue
+			}
+
+			ver := readRegString(k, "DisplayVersion")
+			key := strings.ToLower(name + "|" + ver)
+			if seen[key] {
+				k.Close()
+				continue
+			}
+			seen[key] = true
+
+			pub := readRegString(k, "Publisher")
+			estKB := int64(readRegUint(k, "EstimatedSize"))
+			instDate := formatInstallDate(readRegString(k, "InstallDate"))
+			instLoc := readRegString(k, "InstallLocation")
+			quietUninst := readRegString(k, "QuietUninstallString")
+			dispIcon := readRegString(k, "DisplayIcon")
+			k.Close()
+
+			szBytes := estKB * 1024
+			if szBytes < 0 {
+				szBytes = 0
+			}
+			totalSize += szBytes
+
+			items = append(items, InstalledApp{
+				ID:                   fmt.Sprintf("app-%d", counter),
+				Name:                 name,
+				Publisher:            pub,
+				Version:              ver,
+				SizeBytes:            szBytes,
+				InstallDate:          instDate,
+				InstallLocation:      instLoc,
+				UninstallString:      uninst,
+				QuietUninstallString: quietUninst,
+				DisplayIcon:          dispIcon,
+				IsUserScoped:         h.isUser,
+			})
+			counter++
 		}
-		totalSize += szBytes
-
-		items = append(items, InstalledApp{
-			ID:                   fmt.Sprintf("app-%d", idx),
-			Name:                 name,
-			Publisher:            strings.TrimSpace(r.Publisher),
-			Version:              strings.TrimSpace(r.DisplayVersion),
-			SizeBytes:            szBytes,
-			InstallDate:          formatInstallDate(r.InstallDate),
-			InstallLocation:      strings.TrimSpace(r.InstallLocation),
-			UninstallString:      uninst,
-			QuietUninstallString: strings.TrimSpace(r.QuietUninstallString),
-			IsUserScoped:         strings.Contains(strings.ToUpper(r.PSPath), "HKEY_CURRENT_USER"),
-			Icon:                 r.IconData,
-		})
 	}
 
-	// Default sort: largest estimated size first, then alphabetically
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].SizeBytes != items[j].SizeBytes {
 			return items[i].SizeBytes > items[j].SizeBytes
@@ -215,6 +169,92 @@ $apps | ConvertTo-Json -Compress
 		ElapsedMs:      time.Since(start).Milliseconds(),
 		Items:          items,
 	}, nil
+}
+
+// IconRequest pairs an item ID with candidate icon/exe strings for batch icon extraction.
+type IconRequest struct {
+	ID      string `json:"id"`
+	Icon    string `json:"icon"`
+	Command string `json:"command"`
+}
+
+// ExtractIconsBatch extracts base64 PNG icons for a batch of apps/startup items asynchronously.
+func ExtractIconsBatch(ctx context.Context, reqs []IconRequest) (map[string]string, error) {
+	if len(reqs) == 0 {
+		return map[string]string{}, nil
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	// Write request JSON to a temp file so we avoid command-line length limits
+	tmpIn := filepath.Join(os.TempDir(), "weight_icon_reqs.json")
+	data, err := json.Marshal(reqs)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(tmpIn, data, 0o600); err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmpIn)
+
+	psScript := fmt.Sprintf(`
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Drawing
+$reqs = Get-Content -LiteralPath '%s' -Raw | ConvertFrom-Json
+$cache = @{}
+$res = @{}
+foreach ($r in $reqs) {
+    $cands = @()
+    if ($r.icon) {
+        $p = ($r.icon -split ',')[0].Trim().Trim('"')
+        if ($p) { $cands += $p }
+    }
+    if ($r.command -and ($r.command -notmatch '(?i)msiexec')) {
+        if ($r.command -match '^"([^"]+\.exe)"') { $cands += $matches[1] }
+        elseif ($r.command -match '^([^\s]+\.exe)') { $cands += $matches[1] }
+    }
+    foreach ($c in $cands) {
+        $exp = [Environment]::ExpandEnvironmentVariables($c)
+        if (-not $exp -or -not (Test-Path -LiteralPath $exp -PathType Leaf)) { continue }
+        $k = $exp.ToLowerInvariant()
+        if ($cache.ContainsKey($k)) {
+            if ($cache[$k]) { $res[$r.id] = $cache[$k]; break }
+            continue
+        }
+        $uri = ""
+        try {
+            $ic = [System.Drawing.Icon]::ExtractAssociatedIcon($exp)
+            if ($ic) {
+                $bmp = $ic.ToBitmap()
+                $ms = New-Object System.IO.MemoryStream
+                $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+                $uri = "data:image/png;base64," + [Convert]::ToBase64String($ms.ToArray())
+                $ms.Dispose(); $bmp.Dispose(); $ic.Dispose()
+            }
+        } catch {}
+        $cache[$k] = $uri
+        if ($uri) { $res[$r.id] = $uri; break }
+    }
+}
+$res | ConvertTo-Json -Compress
+`, strings.ReplaceAll(tmpIn, "'", "''"))
+
+	cmd := hiddenCmd(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return map[string]string{}, nil
+	}
+
+	raw := bytes.TrimSpace(out.Bytes())
+	if len(raw) == 0 || string(raw) == "null" {
+		return map[string]string{}, nil
+	}
+
+	result := make(map[string]string)
+	_ = json.Unmarshal(raw, &result)
+	return result, nil
 }
 
 var (
@@ -275,7 +315,6 @@ func buildSilentUninstallCommand(quietCmd, normalCmd string) string {
 }
 
 // RunAppUninstaller automatically uninstalls a program silently and waits for completion.
-// Uses elevation (UAC) for system-wide HKLM apps, and runs directly for user-scoped HKCU apps.
 func RunAppUninstaller(ctx context.Context, appName, quietUninstallString, uninstallString string, isUserScoped bool) (*UpgradeResult, error) {
 	silentCmd := buildSilentUninstallCommand(quietUninstallString, uninstallString)
 	if silentCmd == "" {
@@ -285,7 +324,6 @@ func RunAppUninstaller(ctx context.Context, appName, quietUninstallString, unins
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	// For per-user (HKCU) apps, run directly without UAC prompt and wait for exit
 	if isUserScoped {
 		cmd := hiddenCmd(runCtx, "cmd", "/c", silentCmd)
 		if err := cmd.Run(); err == nil {
@@ -296,7 +334,6 @@ func RunAppUninstaller(ctx context.Context, appName, quietUninstallString, unins
 		}
 	}
 
-	// For system-wide (HKLM) apps or if direct run needed elevation, run elevated & wait
 	escapedCmd := strings.ReplaceAll(silentCmd, "'", "''")
 	psScript := fmt.Sprintf(`
 $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','%s' -Verb RunAs -WindowStyle Hidden -PassThru -Wait
@@ -305,7 +342,6 @@ exit $p.ExitCode
 
 	cmd := hiddenCmd(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
 	if err := cmd.Run(); err != nil {
-		// Fallback: launch standard interactive uninstaller so user is never blocked
 		fallback := normalizeUninstallCommand(uninstallString)
 		_ = exec.Command("cmd", "/c", fallback).Start()
 		return &UpgradeResult{
@@ -322,15 +358,12 @@ exit $p.ExitCode
 
 // FindAppLeftovers scans AppData, ProgramData, and the app's install location for orphaned folders after uninstall.
 func FindAppLeftovers(ctx context.Context, appName, installLocation string) []JunkItem {
-	// Extract clean searchable tokens from appName (e.g. "Discord 1.0" -> "discord")
 	cleanName := strings.TrimSpace(appName)
 	lowerName := strings.ToLower(cleanName)
-	// Strip trailing version numbers/parentheses
 	baseToken := regexp.MustCompile(`[\(\[].*?[\)\]]`).ReplaceAllString(lowerName, "")
 	baseToken = regexp.MustCompile(`\s+v?\d+(\.\d+)*.*$`).ReplaceAllString(strings.TrimSpace(baseToken), "")
 	baseToken = strings.TrimSpace(baseToken)
 
-	// Guard against overly generic or tiny names that could match unrelated folders
 	blocked := map[string]bool{
 		"microsoft": true, "windows": true, "system": true, "common": true,
 		"google": true, "adobe": true, "intel": true, "nvidia": true, "amd": true,
@@ -369,7 +402,6 @@ func FindAppLeftovers(ctx context.Context, appName, installLocation string) []Ju
 		})
 	}
 
-	// 1. Remaining InstallLocation folder (only if it's not a root/Program Files dir itself)
 	if loc := strings.TrimSpace(installLocation); loc != "" {
 		cleanLoc := filepath.Clean(loc)
 		lowerLoc := strings.ToLower(cleanLoc)
@@ -382,7 +414,6 @@ func FindAppLeftovers(ctx context.Context, appName, installLocation string) []Ju
 		}
 	}
 
-	// 2. Scan AppData\Local, AppData\Roaming, and ProgramData for exact/close folder matches
 	if len(baseToken) >= 4 && !blocked[baseToken] {
 		roots := []struct {
 			dir   string

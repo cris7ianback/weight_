@@ -14,11 +14,13 @@ import {
     UpgradeSoftware,
     UpgradeAllSoftware,
     CheckDrivers,
+    CheckWindowsDriverUpdates,
     InstallDriversByIDs,
     GetHardware,
     OpenURL,
     InstallManufacturerUpdater,
     GetInstalledApps,
+    GetIconsBatch,
     UninstallApp,
     FindLeftovers,
     GetLargestFiles,
@@ -91,6 +93,7 @@ const state = {
     drvError: '',
     drvFilter: 'key', // 'key' | 'obsolete' | 'all'
     drvExpanded: new Set(),
+    drvCheckingOnline: false,
     drvToast: '',
     installingVendorId: '',
 
@@ -554,10 +557,63 @@ async function runDriversCheck() {
                 if (g.updatesCount > 0 || idx < 2) state.drvExpanded.add(g.classId);
             });
         }
+        state.drvScanning = false;
+        render();
+
+        // Fetch online WHQL driver updates in the background without blocking the UI
+        hydrateOnlineDriverUpdates();
     } catch (err) {
         state.drvError = String(err);
-    } finally {
         state.drvScanning = false;
+        render();
+    }
+}
+
+async function hydrateOnlineDriverUpdates() {
+    if (!state.drvResult || state.drvCheckingOnline) return;
+    state.drvCheckingOnline = true;
+    render();
+    try {
+        const wuRes = await CheckWindowsDriverUpdates();
+        const updates = wuRes?.updates || [];
+        if (updates.length > 0 && state.drvResult && state.drvResult.groups) {
+            const matched = new Set();
+            for (const g of state.drvResult.groups) {
+                g.updatesCount = 0;
+                for (const d of g.drivers || []) {
+                    const dName = (d.deviceName || '').toLowerCase();
+                    const dClass = (d.deviceClass || '').toLowerCase();
+                    const dManufFirst = ((d.manufacturer || '').toLowerCase().split(/\s+/)[0]) || '';
+                    for (let i = 0; i < updates.length; i++) {
+                        if (matched.has(i)) continue;
+                        const u = updates[i];
+                        const uModel = (u.driverModel || '').trim().toLowerCase();
+                        const uTitle = (u.title || '').toLowerCase();
+                        const uClass = (u.driverClass || '').toLowerCase();
+                        const modelMatch = uModel && (dName.includes(uModel) || uModel.includes(dName));
+                        const classMatch = uClass && dClass && uClass.includes(dClass) && dManufFirst && uTitle.includes(dManufFirst);
+                        if (modelMatch || classMatch) {
+                            d.updateAvailable = true;
+                            d.updateId = u.updateId;
+                            d.updateTitle = u.title;
+                            d.updateSize = u.sizeBytes || 0;
+                            g.updatesCount++;
+                            matched.add(i);
+                            state.drvExpanded.add(g.classId);
+                            break;
+                        }
+                    }
+                }
+            }
+            const unmatched = updates.filter((_, i) => !matched.has(i));
+            state.drvResult.pendingUpdates = updates.length;
+            state.drvResult.unmatchedUpdates = unmatched;
+            state.drvResult.groups.sort((a, b) => (b.updatesCount > 0) - (a.updatesCount > 0));
+        }
+    } catch (err) {
+        console.error('Error buscando actualizaciones online:', err);
+    } finally {
+        state.drvCheckingOnline = false;
         render();
     }
 }
@@ -629,17 +685,47 @@ function copyHardwareSummary() {
 
 // ---------------- Uninstaller (Programas) Actions ----------------
 
-async function runAppsCheck() {
-    state.appsLoading = true;
-    state.appsError = '';
-    render();
+async function hydrateIconsForList(items, isStartup = false) {
+    if (!items || items.length === 0) return;
+    const reqs = items
+        .filter((it) => !it.icon)
+        .map((it) => ({
+            id: it.id,
+            icon: isStartup ? '' : it.displayIcon || '',
+            command: isStartup ? it.command || '' : it.uninstallString || '',
+        }));
+    if (reqs.length === 0) return;
+    try {
+        const iconMap = await GetIconsBatch(reqs);
+        if (!iconMap) return;
+        let changed = false;
+        for (const it of items) {
+            if (iconMap[it.id]) {
+                it.icon = iconMap[it.id];
+                changed = true;
+            }
+        }
+        if (changed && state.activeTab === 'apps') render();
+    } catch (err) {
+        console.error('Error cargando iconos:', err);
+    }
+}
+
+async function runAppsCheck(silent = false) {
+    if (!silent) {
+        state.appsLoading = true;
+        state.appsError = '';
+        render();
+    }
     try {
         state.appsResult = await GetInstalledApps();
+        state.appsLoading = false;
+        if (!silent || state.activeTab === 'apps') render();
+        hydrateIconsForList(state.appsResult?.items, false);
     } catch (err) {
         state.appsError = String(err);
-    } finally {
         state.appsLoading = false;
-        render();
+        if (!silent) render();
     }
 }
 
@@ -690,17 +776,21 @@ async function cleanLeftoversNow() {
     render();
 }
 
-async function runStartupCheck() {
-    state.startupLoading = true;
-    state.startupError = '';
-    render();
+async function runStartupCheck(silent = false) {
+    if (!silent) {
+        state.startupLoading = true;
+        state.startupError = '';
+        render();
+    }
     try {
         state.startupResult = await GetStartupItems();
+        state.startupLoading = false;
+        if (!silent || state.activeTab === 'apps') render();
+        hydrateIconsForList(state.startupResult?.items, true);
     } catch (err) {
         state.startupError = String(err);
-    } finally {
         state.startupLoading = false;
-        render();
+        if (!silent) render();
     }
 }
 
@@ -1896,7 +1986,9 @@ function renderUpdatesMain() {
                         <div class="junk-total-value">${
                             pendingTotal > 0 ? `${pendingTotal} actualizaciones listas` : 'Drivers firmados al día'
                         }</div>
-                        <div class="junk-total-sub">${res?.totalDrivers || 0} controladores analizados · ${res?.veryObsoleteCount || 0} muy obsoletos (+3 años)</div>
+                        <div class="junk-total-sub">${res?.totalDrivers || 0} controladores analizados · ${res?.veryObsoleteCount || 0} muy obsoletos (+3 años)${
+                            state.drvCheckingOnline ? ' · Buscando actualizaciones online...' : ''
+                        }</div>
                     </div>
                     ${
                         pendingTotal > 0
@@ -3161,3 +3253,19 @@ EventsOn('scan:error', (errMsg) => {
 
 render();
 loadDrives();
+
+// Quietly pre-warm fast tabs in the background so switching tabs feels instantaneous
+setTimeout(() => {
+    if (!state.appsResult) runAppsCheck(true);
+    if (!state.startupResult) runStartupCheck(true);
+    if (!state.hwResult) {
+        GetHardware()
+            .then((res) => {
+                if (res && !state.hwResult) {
+                    state.hwResult = res;
+                    if (state.activeTab === 'hardware') render();
+                }
+            })
+            .catch(() => {});
+    }
+}, 400);

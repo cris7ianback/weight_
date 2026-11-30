@@ -569,6 +569,22 @@ export namespace main {
 	    }
 	}
 	
+	export class IconRequest {
+	    id: string;
+	    icon: string;
+	    command: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IconRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.icon = source["icon"];
+	        this.command = source["command"];
+	    }
+	}
 	export class InstalledApp {
 	    id: string;
 	    name: string;
@@ -579,6 +595,7 @@ export namespace main {
 	    installLocation: string;
 	    uninstallString: string;
 	    quietUninstallString: string;
+	    displayIcon: string;
 	    isUserScoped: boolean;
 	    icon: string;
 	
@@ -597,6 +614,7 @@ export namespace main {
 	        this.installLocation = source["installLocation"];
 	        this.uninstallString = source["uninstallString"];
 	        this.quietUninstallString = source["quietUninstallString"];
+	        this.displayIcon = source["displayIcon"];
 	        this.isUserScoped = source["isUserScoped"];
 	        this.icon = source["icon"];
 	    }
@@ -971,6 +989,7 @@ export namespace main {
 	}
 	
 	export class StartupItem {
+	    id: string;
 	    name: string;
 	    command: string;
 	    scope: string;
@@ -983,6 +1002,7 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.command = source["command"];
 	        this.scope = source["scope"];

@@ -533,46 +533,10 @@ $drivers | ConvertTo-Json -Compress
 		})
 	}
 
-	// Also query official WHQL pending driver updates in parallel to match them directly to devices
+	// Local driver audit returns immediately without waiting on online Windows Update servers.
+	// Online driver updates are fetched asynchronously by CheckWindowsDriverUpdates().
 	var pendingUpdates []WindowsUpdateDriver
-	if wuRes, wuErr := CheckWindowsDriverUpdates(ctx); wuErr == nil && wuRes != nil {
-		pendingUpdates = wuRes.Updates
-	}
-
-	matchedUpdateIdx := make(map[int]bool)
-	for i := range items {
-		dName := strings.ToLower(items[i].DeviceName)
-		dClass := strings.ToLower(items[i].DeviceClass)
-		dManuf := strings.ToLower(items[i].Manufacturer)
-
-		for uIdx, u := range pendingUpdates {
-			if matchedUpdateIdx[uIdx] {
-				continue
-			}
-			uModel := strings.ToLower(strings.TrimSpace(u.DriverModel))
-			uTitle := strings.ToLower(u.Title)
-			uClass := strings.ToLower(u.DriverClass)
-
-			modelMatch := uModel != "" && (strings.Contains(dName, uModel) || strings.Contains(uModel, dName))
-			classAndVendorMatch := uClass != "" && dClass != "" && strings.Contains(uClass, dClass) && dManuf != "" && strings.Contains(uTitle, strings.Fields(dManuf)[0])
-
-			if modelMatch || classAndVendorMatch {
-				items[i].UpdateAvailable = true
-				items[i].UpdateID = u.UpdateID
-				items[i].UpdateTitle = u.Title
-				items[i].UpdateSize = u.SizeBytes
-				matchedUpdateIdx[uIdx] = true
-				break
-			}
-		}
-	}
-
 	var unmatched []WindowsUpdateDriver
-	for uIdx, u := range pendingUpdates {
-		if !matchedUpdateIdx[uIdx] {
-			unmatched = append(unmatched, u)
-		}
-	}
 
 	// Sort: updates available first, then key hardware, then oldest/most obsolete
 	statusRank := func(s string) int {

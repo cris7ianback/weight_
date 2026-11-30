@@ -46,6 +46,10 @@ export function GetHardware() {
   return window['go']['main']['App']['GetHardware']();
 }
 
+export function GetIconsBatch(arg1) {
+  return window['go']['main']['App']['GetIconsBatch'](arg1);
+}
+
 export function GetInstalledApps() {
   return window['go']['main']['App']['GetInstalledApps']();
 }

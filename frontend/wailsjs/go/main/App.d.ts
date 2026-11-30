@@ -24,6 +24,8 @@ export function GetFolderView(arg1:string):Promise<main.FolderView>;
 
 export function GetHardware():Promise<main.SystemHardwareReport>;
 
+export function GetIconsBatch(arg1:Array<main.IconRequest>):Promise<Record<string, string>>;
+
 export function GetInstalledApps():Promise<main.InstalledAppsResult>;
 
 export function GetLargestFiles(arg1:number):Promise<Array<main.ItemView>>;
