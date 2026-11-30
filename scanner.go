@@ -1,0 +1,416 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// FileEntry stores lightweight metadata for a direct file inside a directory.
+type FileEntry struct {
+	Name    string
+	Size    int64
+	ModTime int64
+}
+
+// DirNode represents a scanned directory in memory.
+type DirNode struct {
+	Name       string
+	Path       string
+	Parent     *DirNode
+	TotalSize  int64
+	FileCount  int64
+	DirCount   int64
+	ErrorCount int64
+	ModTime    int64
+	Subdirs    []*DirNode
+	Files      []FileEntry
+}
+
+// ScanProgress is emitted periodically while scanning a drive or folder.
+type ScanProgress struct {
+	RootPath     string `json:"rootPath"`
+	ScannedBytes int64  `json:"scannedBytes"`
+	ScannedFiles int64  `json:"scannedFiles"`
+	ScannedDirs  int64  `json:"scannedDirs"`
+	ErrorCount   int64  `json:"errorCount"`
+	CurrentPath  string `json:"currentPath"`
+	ElapsedMs    int64  `json:"elapsedMs"`
+}
+
+// Breadcrumb represents one clickable segment in the current path bar.
+type Breadcrumb struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// ItemView is a single row (folder or file) returned to the UI.
+type ItemView struct {
+	Name            string  `json:"name"`
+	Path            string  `json:"path"`
+	Size            int64   `json:"size"`
+	IsDir           bool    `json:"isDir"`
+	FileCount       int64   `json:"fileCount"`
+	DirCount        int64   `json:"dirCount"`
+	PercentOfParent float64 `json:"percentOfParent"`
+	PercentOfRoot   float64 `json:"percentOfRoot"`
+	ModTime         int64   `json:"modTime"`
+}
+
+// FolderView is the view payload for the currently inspected directory.
+type FolderView struct {
+	Path          string       `json:"path"`
+	Name          string       `json:"name"`
+	ParentPath    string       `json:"parentPath"`
+	RootPath      string       `json:"rootPath"`
+	Breadcrumbs   []Breadcrumb `json:"breadcrumbs"`
+	TotalSize     int64        `json:"totalSize"`
+	RootTotalSize int64        `json:"rootTotalSize"`
+	FileCount     int64        `json:"fileCount"`
+	DirCount      int64        `json:"dirCount"`
+	ErrorCount    int64        `json:"errorCount"`
+	ElapsedMs     int64        `json:"elapsedMs"`
+	Cancelled     bool         `json:"cancelled"`
+	Items         []ItemView   `json:"items"`
+}
+
+// ScanResult holds the completed tree and an O(1) lookup index by normalized path.
+type ScanResult struct {
+	Root      *DirNode
+	Index     map[string]*DirNode
+	ElapsedMs int64
+	Cancelled bool
+}
+
+func normalizePath(p string) string {
+	clean := filepath.Clean(p)
+	// Ensure drive roots like "C:" become "C:\"
+	if len(clean) == 2 && clean[1] == ':' {
+		clean += `\`
+	}
+	return strings.ToLower(clean)
+}
+
+func displayName(p string) string {
+	clean := filepath.Clean(p)
+	if len(clean) == 2 && clean[1] == ':' {
+		return clean + `\`
+	}
+	if len(clean) == 3 && clean[1] == ':' && clean[2] == '\\' {
+		return clean
+	}
+	base := filepath.Base(clean)
+	if base == "" || base == "." {
+		return clean
+	}
+	return base
+}
+
+// ScanDirectory performs a fast concurrent walk of rootPath.
+func ScanDirectory(ctx context.Context, rootPath string, onProgress func(ScanProgress)) (*ScanResult, error) {
+	cleanRoot := filepath.Clean(rootPath)
+	if len(cleanRoot) == 2 && cleanRoot[1] == ':' {
+		cleanRoot += `\`
+	}
+
+	start := time.Now()
+
+	rootInfo, err := os.Lstat(cleanRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	rootNode := &DirNode{
+		Name:    displayName(cleanRoot),
+		Path:    cleanRoot,
+		ModTime: rootInfo.ModTime().Unix(),
+	}
+
+	var scannedBytes atomic.Int64
+	var scannedFiles atomic.Int64
+	var scannedDirs atomic.Int64
+	var errorCount atomic.Int64
+	var currentPathVal atomic.Value
+	currentPathVal.Store(cleanRoot)
+
+	// Periodic progress emitter
+	doneProgress := make(chan struct{})
+	if onProgress != nil {
+		go func() {
+			ticker := time.NewTicker(120 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-doneProgress:
+					return
+				case <-ticker.C:
+					cp, _ := currentPathVal.Load().(string)
+					onProgress(ScanProgress{
+						RootPath:     cleanRoot,
+						ScannedBytes: scannedBytes.Load(),
+						ScannedFiles: scannedFiles.Load(),
+						ScannedDirs:  scannedDirs.Load(),
+						ErrorCount:   errorCount.Load(),
+						CurrentPath:  cp,
+						ElapsedMs:    time.Since(start).Milliseconds(),
+					})
+				}
+			}
+		}()
+	}
+
+	// Bounded concurrency semaphore for os.ReadDir calls
+	maxWorkers := runtime.NumCPU() * 4
+	if maxWorkers < 16 {
+		maxWorkers = 16
+	}
+	if maxWorkers > 64 {
+		maxWorkers = 64
+	}
+	sem := make(chan struct{}, maxWorkers)
+
+	var wg sync.WaitGroup
+
+	var walk func(node *DirNode)
+	walk = func(node *DirNode) {
+		defer wg.Done()
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		// Acquire semaphore slot for reading this directory
+		sem <- struct{}{}
+		entries, err := os.ReadDir(node.Path)
+		<-sem
+
+		if err != nil {
+			errorCount.Add(1)
+			node.ErrorCount++
+			return
+		}
+
+		scannedDirs.Add(1)
+		currentPathVal.Store(node.Path)
+
+		var subdirs []*DirNode
+		var files []FileEntry
+
+		for _, entry := range entries {
+			if ctx.Err() != nil {
+				break
+			}
+
+			name := entry.Name()
+			fullPath := filepath.Join(node.Path, name)
+
+			// Skip symlinks right away
+			if entry.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				errorCount.Add(1)
+				node.ErrorCount++
+				continue
+			}
+
+			// Skip Windows reparse points / NTFS junctions
+			if isReparsePoint(info) {
+				continue
+			}
+
+			if entry.IsDir() {
+				child := &DirNode{
+					Name:    name,
+					Path:    fullPath,
+					Parent:  node,
+					ModTime: info.ModTime().Unix(),
+				}
+				subdirs = append(subdirs, child)
+			} else {
+				sz := info.Size()
+				if sz < 0 {
+					sz = 0
+				}
+				files = append(files, FileEntry{
+					Name:    name,
+					Size:    sz,
+					ModTime: info.ModTime().Unix(),
+				})
+				scannedBytes.Add(sz)
+				scannedFiles.Add(1)
+			}
+		}
+
+		node.Subdirs = subdirs
+		node.Files = files
+
+		for _, child := range subdirs {
+			if ctx.Err() != nil {
+				break
+			}
+			wg.Add(1)
+			// Launch goroutine if semaphore has headroom, otherwise recurse inline
+			// to avoid spawning millions of idle goroutines.
+			select {
+			case sem <- struct{}{}:
+				<-sem
+				go walk(child)
+			default:
+				walk(child)
+			}
+		}
+	}
+
+	wg.Add(1)
+	walk(rootNode)
+	wg.Wait()
+	close(doneProgress)
+
+	// Aggregate totals bottom-up and build O(1) lookup index
+	index := make(map[string]*DirNode, scannedDirs.Load()+1)
+	var aggregate func(n *DirNode)
+	aggregate = func(n *DirNode) {
+		var totalSize int64
+		var fileCount int64
+		var dirCount int64
+		var errCount = n.ErrorCount
+
+		for _, f := range n.Files {
+			totalSize += f.Size
+			fileCount++
+		}
+
+		for _, sub := range n.Subdirs {
+			aggregate(sub)
+			totalSize += sub.TotalSize
+			fileCount += sub.FileCount
+			dirCount += 1 + sub.DirCount
+			errCount += sub.ErrorCount
+		}
+
+		n.TotalSize = totalSize
+		n.FileCount = fileCount
+		n.DirCount = dirCount
+		n.ErrorCount = errCount
+
+		// Sort subdirs and files by size descending
+		sort.Slice(n.Subdirs, func(i, j int) bool {
+			return n.Subdirs[i].TotalSize > n.Subdirs[j].TotalSize
+		})
+		sort.Slice(n.Files, func(i, j int) bool {
+			return n.Files[i].Size > n.Files[j].Size
+		})
+
+		index[normalizePath(n.Path)] = n
+	}
+
+	aggregate(rootNode)
+
+	return &ScanResult{
+		Root:      rootNode,
+		Index:     index,
+		ElapsedMs: time.Since(start).Milliseconds(),
+		Cancelled: ctx.Err() != nil,
+	}, nil
+}
+
+// BuildFolderView builds the sorted view for any directory in the scan result.
+func (r *ScanResult) BuildFolderView(path string) *FolderView {
+	node, ok := r.Index[normalizePath(path)]
+	if !ok {
+		node = r.Root
+	}
+
+	// Build breadcrumbs from root down to current node
+	var chain []*DirNode
+	for cur := node; cur != nil; cur = cur.Parent {
+		chain = append(chain, cur)
+	}
+	breadcrumbs := make([]Breadcrumb, 0, len(chain))
+	for i := len(chain) - 1; i >= 0; i-- {
+		breadcrumbs = append(breadcrumbs, Breadcrumb{
+			Name: chain[i].Name,
+			Path: chain[i].Path,
+		})
+	}
+
+	parentPath := ""
+	if node.Parent != nil {
+		parentPath = node.Parent.Path
+	}
+
+	items := make([]ItemView, 0, len(node.Subdirs)+len(node.Files))
+	parentSize := node.TotalSize
+	rootSize := r.Root.TotalSize
+
+	calcPct := func(sz, total int64) float64 {
+		if total <= 0 {
+			return 0
+		}
+		return (float64(sz) / float64(total)) * 100
+	}
+
+	for _, sub := range node.Subdirs {
+		items = append(items, ItemView{
+			Name:            sub.Name,
+			Path:            sub.Path,
+			Size:            sub.TotalSize,
+			IsDir:           true,
+			FileCount:       sub.FileCount,
+			DirCount:        sub.DirCount,
+			PercentOfParent: calcPct(sub.TotalSize, parentSize),
+			PercentOfRoot:   calcPct(sub.TotalSize, rootSize),
+			ModTime:         sub.ModTime,
+		})
+	}
+
+	for _, f := range node.Files {
+		items = append(items, ItemView{
+			Name:            f.Name,
+			Path:            filepath.Join(node.Path, f.Name),
+			Size:            f.Size,
+			IsDir:           false,
+			FileCount:       1,
+			DirCount:        0,
+			PercentOfParent: calcPct(f.Size, parentSize),
+			PercentOfRoot:   calcPct(f.Size, rootSize),
+			ModTime:         f.ModTime,
+		})
+	}
+
+	// Sort combined list (folders + files) by size descending
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Size == items[j].Size {
+			if items[i].IsDir != items[j].IsDir {
+				return items[i].IsDir
+			}
+			return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+		}
+		return items[i].Size > items[j].Size
+	})
+
+	return &FolderView{
+		Path:          node.Path,
+		Name:          node.Name,
+		ParentPath:    parentPath,
+		RootPath:      r.Root.Path,
+		Breadcrumbs:   breadcrumbs,
+		TotalSize:     node.TotalSize,
+		RootTotalSize: rootSize,
+		FileCount:     node.FileCount,
+		DirCount:      node.DirCount,
+		ErrorCount:    node.ErrorCount,
+		ElapsedMs:     r.ElapsedMs,
+		Cancelled:     r.Cancelled,
+		Items:         items,
+	}
+}

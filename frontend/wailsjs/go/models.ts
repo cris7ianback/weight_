@@ -1,0 +1,989 @@
+export namespace main {
+	
+	export class AudioHardwareInfo {
+	    name: string;
+	    manufacturer: string;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AudioHardwareInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.manufacturer = source["manufacturer"];
+	        this.status = source["status"];
+	    }
+	}
+	export class BatteryInfo {
+	    present: boolean;
+	    chargePercent: number;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BatteryInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.present = source["present"];
+	        this.chargePercent = source["chargePercent"];
+	        this.status = source["status"];
+	    }
+	}
+	export class Breadcrumb {
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Breadcrumb(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	    }
+	}
+	export class CPUInfo {
+	    name: string;
+	    manufacturer: string;
+	    socket: string;
+	    cores: number;
+	    threads: number;
+	    currentClockMHz: number;
+	    maxClockMHz: number;
+	    l2CacheKB: number;
+	    l3CacheKB: number;
+	    loadPercent: number;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CPUInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.manufacturer = source["manufacturer"];
+	        this.socket = source["socket"];
+	        this.cores = source["cores"];
+	        this.threads = source["threads"];
+	        this.currentClockMHz = source["currentClockMHz"];
+	        this.maxClockMHz = source["maxClockMHz"];
+	        this.l2CacheKB = source["l2CacheKB"];
+	        this.l3CacheKB = source["l3CacheKB"];
+	        this.loadPercent = source["loadPercent"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	    }
+	}
+	export class CleanRequest {
+	    paths: string[];
+	    emptyRecycleBin: boolean;
+	    sendToRecycleBin: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CleanRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.paths = source["paths"];
+	        this.emptyRecycleBin = source["emptyRecycleBin"];
+	        this.sendToRecycleBin = source["sendToRecycleBin"];
+	    }
+	}
+	export class CleanResult {
+	    freedBytes: number;
+	    deletedItems: number;
+	    skippedItems: number;
+	    errors: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CleanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.freedBytes = source["freedBytes"];
+	        this.deletedItems = source["deletedItems"];
+	        this.skippedItems = source["skippedItems"];
+	        this.errors = source["errors"];
+	    }
+	}
+	export class DiskHardwareInfo {
+	    model: string;
+	    size: number;
+	    interfaceType: string;
+	    mediaType: string;
+	    healthStatus: string;
+	    firmware: string;
+	    serial: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiskHardwareInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.interfaceType = source["interfaceType"];
+	        this.mediaType = source["mediaType"];
+	        this.healthStatus = source["healthStatus"];
+	        this.firmware = source["firmware"];
+	        this.serial = source["serial"];
+	    }
+	}
+	export class DriveInfo {
+	    path: string;
+	    label: string;
+	    driveType: string;
+	    totalBytes: number;
+	    freeBytes: number;
+	    usedBytes: number;
+	    usedPercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.label = source["label"];
+	        this.driveType = source["driveType"];
+	        this.totalBytes = source["totalBytes"];
+	        this.freeBytes = source["freeBytes"];
+	        this.usedBytes = source["usedBytes"];
+	        this.usedPercent = source["usedPercent"];
+	    }
+	}
+	export class DriverInfo {
+	    deviceName: string;
+	    deviceClass: string;
+	    classLabel: string;
+	    manufacturer: string;
+	    version: string;
+	    date: string;
+	    ageDays: number;
+	    ageLabel: string;
+	    status: string;
+	    statusLabel: string;
+	    isKeyDevice: boolean;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	    updateAvailable: boolean;
+	    updateId: string;
+	    updateTitle: string;
+	    updateSize: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.deviceName = source["deviceName"];
+	        this.deviceClass = source["deviceClass"];
+	        this.classLabel = source["classLabel"];
+	        this.manufacturer = source["manufacturer"];
+	        this.version = source["version"];
+	        this.date = source["date"];
+	        this.ageDays = source["ageDays"];
+	        this.ageLabel = source["ageLabel"];
+	        this.status = source["status"];
+	        this.statusLabel = source["statusLabel"];
+	        this.isKeyDevice = source["isKeyDevice"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	        this.updateAvailable = source["updateAvailable"];
+	        this.updateId = source["updateId"];
+	        this.updateTitle = source["updateTitle"];
+	        this.updateSize = source["updateSize"];
+	    }
+	}
+	export class WindowsUpdateDriver {
+	    updateId: string;
+	    title: string;
+	    description: string;
+	    driverClass: string;
+	    driverModel: string;
+	    sizeBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WindowsUpdateDriver(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.updateId = source["updateId"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.driverClass = source["driverClass"];
+	        this.driverModel = source["driverModel"];
+	        this.sizeBytes = source["sizeBytes"];
+	    }
+	}
+	export class HardwareDriverGroup {
+	    classId: string;
+	    classLabel: string;
+	    isKeyGroup: boolean;
+	    updatesCount: number;
+	    obsoleteCount: number;
+	    drivers: DriverInfo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HardwareDriverGroup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.classId = source["classId"];
+	        this.classLabel = source["classLabel"];
+	        this.isKeyGroup = source["isKeyGroup"];
+	        this.updatesCount = source["updatesCount"];
+	        this.obsoleteCount = source["obsoleteCount"];
+	        this.drivers = this.convertValues(source["drivers"], DriverInfo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DriverScanResult {
+	    totalDrivers: number;
+	    veryObsoleteCount: number;
+	    agingCount: number;
+	    pendingUpdates: number;
+	    elapsedMs: number;
+	    items: DriverInfo[];
+	    groups: HardwareDriverGroup[];
+	    unmatchedUpdates: WindowsUpdateDriver[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalDrivers = source["totalDrivers"];
+	        this.veryObsoleteCount = source["veryObsoleteCount"];
+	        this.agingCount = source["agingCount"];
+	        this.pendingUpdates = source["pendingUpdates"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.items = this.convertValues(source["items"], DriverInfo);
+	        this.groups = this.convertValues(source["groups"], HardwareDriverGroup);
+	        this.unmatchedUpdates = this.convertValues(source["unmatchedUpdates"], WindowsUpdateDriver);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DriverUpdateCheckResult {
+	    availableCount: number;
+	    elapsedMs: number;
+	    error: string;
+	    updates: WindowsUpdateDriver[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverUpdateCheckResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.availableCount = source["availableCount"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.error = source["error"];
+	        this.updates = this.convertValues(source["updates"], WindowsUpdateDriver);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DuplicateFile {
+	    name: string;
+	    path: string;
+	    dir: string;
+	    modTime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DuplicateFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.dir = source["dir"];
+	        this.modTime = source["modTime"];
+	    }
+	}
+	export class DuplicateGroup {
+	    id: string;
+	    size: number;
+	    wastedBytes: number;
+	    count: number;
+	    files: DuplicateFile[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DuplicateGroup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.size = source["size"];
+	        this.wastedBytes = source["wastedBytes"];
+	        this.count = source["count"];
+	        this.files = this.convertValues(source["files"], DuplicateFile);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DuplicateScanResult {
+	    rootPath: string;
+	    totalGroups: number;
+	    totalDuplicateFiles: number;
+	    totalWastedBytes: number;
+	    elapsedMs: number;
+	    groups: DuplicateGroup[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DuplicateScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rootPath = source["rootPath"];
+	        this.totalGroups = source["totalGroups"];
+	        this.totalDuplicateFiles = source["totalDuplicateFiles"];
+	        this.totalWastedBytes = source["totalWastedBytes"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.groups = this.convertValues(source["groups"], DuplicateGroup);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ItemView {
+	    name: string;
+	    path: string;
+	    size: number;
+	    isDir: boolean;
+	    fileCount: number;
+	    dirCount: number;
+	    percentOfParent: number;
+	    percentOfRoot: number;
+	    modTime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ItemView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.size = source["size"];
+	        this.isDir = source["isDir"];
+	        this.fileCount = source["fileCount"];
+	        this.dirCount = source["dirCount"];
+	        this.percentOfParent = source["percentOfParent"];
+	        this.percentOfRoot = source["percentOfRoot"];
+	        this.modTime = source["modTime"];
+	    }
+	}
+	export class FolderView {
+	    path: string;
+	    name: string;
+	    parentPath: string;
+	    rootPath: string;
+	    breadcrumbs: Breadcrumb[];
+	    totalSize: number;
+	    rootTotalSize: number;
+	    fileCount: number;
+	    dirCount: number;
+	    errorCount: number;
+	    elapsedMs: number;
+	    cancelled: boolean;
+	    items: ItemView[];
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.parentPath = source["parentPath"];
+	        this.rootPath = source["rootPath"];
+	        this.breadcrumbs = this.convertValues(source["breadcrumbs"], Breadcrumb);
+	        this.totalSize = source["totalSize"];
+	        this.rootTotalSize = source["rootTotalSize"];
+	        this.fileCount = source["fileCount"];
+	        this.dirCount = source["dirCount"];
+	        this.errorCount = source["errorCount"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.cancelled = source["cancelled"];
+	        this.items = this.convertValues(source["items"], ItemView);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GPUInfo {
+	    name: string;
+	    processor: string;
+	    adapterRam: number;
+	    resolution: string;
+	    refreshRate: number;
+	    driverVersion: string;
+	    driverDate: string;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GPUInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.processor = source["processor"];
+	        this.adapterRam = source["adapterRam"];
+	        this.resolution = source["resolution"];
+	        this.refreshRate = source["refreshRate"];
+	        this.driverVersion = source["driverVersion"];
+	        this.driverDate = source["driverDate"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	    }
+	}
+	
+	export class InstalledApp {
+	    id: string;
+	    name: string;
+	    publisher: string;
+	    version: string;
+	    sizeBytes: number;
+	    installDate: string;
+	    installLocation: string;
+	    uninstallString: string;
+	    icon: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new InstalledApp(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.publisher = source["publisher"];
+	        this.version = source["version"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.installDate = source["installDate"];
+	        this.installLocation = source["installLocation"];
+	        this.uninstallString = source["uninstallString"];
+	        this.icon = source["icon"];
+	    }
+	}
+	export class InstalledAppsResult {
+	    totalCount: number;
+	    totalSizeBytes: number;
+	    elapsedMs: number;
+	    items: InstalledApp[];
+	
+	    static createFrom(source: any = {}) {
+	        return new InstalledAppsResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalCount = source["totalCount"];
+	        this.totalSizeBytes = source["totalSizeBytes"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.items = this.convertValues(source["items"], InstalledApp);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class JunkItem {
+	    id: string;
+	    name: string;
+	    path: string;
+	    size: number;
+	    fileCount: number;
+	    isDir: boolean;
+	    isSpecial: boolean;
+	    safeDelete: boolean;
+	    reason: string;
+	    modTime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new JunkItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.size = source["size"];
+	        this.fileCount = source["fileCount"];
+	        this.isDir = source["isDir"];
+	        this.isSpecial = source["isSpecial"];
+	        this.safeDelete = source["safeDelete"];
+	        this.reason = source["reason"];
+	        this.modTime = source["modTime"];
+	    }
+	}
+	export class JunkCategory {
+	    id: string;
+	    name: string;
+	    description: string;
+	    safety: string;
+	    totalSize: number;
+	    fileCount: number;
+	    items: JunkItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new JunkCategory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.safety = source["safety"];
+	        this.totalSize = source["totalSize"];
+	        this.fileCount = source["fileCount"];
+	        this.items = this.convertValues(source["items"], JunkItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class JunkScanResult {
+	    totalSize: number;
+	    totalFiles: number;
+	    elapsedMs: number;
+	    categories: JunkCategory[];
+	
+	    static createFrom(source: any = {}) {
+	        return new JunkScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalSize = source["totalSize"];
+	        this.totalFiles = source["totalFiles"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.categories = this.convertValues(source["categories"], JunkCategory);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ManufacturerUpdater {
+	    vendor: string;
+	    toolName: string;
+	    description: string;
+	    wingetId: string;
+	    officialUrl: string;
+	    matchedFor: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ManufacturerUpdater(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.vendor = source["vendor"];
+	        this.toolName = source["toolName"];
+	        this.description = source["description"];
+	        this.wingetId = source["wingetId"];
+	        this.officialUrl = source["officialUrl"];
+	        this.matchedFor = source["matchedFor"];
+	    }
+	}
+	export class MotherboardInfo {
+	    manufacturer: string;
+	    product: string;
+	    version: string;
+	    serial: string;
+	    biosVendor: string;
+	    biosVersion: string;
+	    biosDate: string;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MotherboardInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.manufacturer = source["manufacturer"];
+	        this.product = source["product"];
+	        this.version = source["version"];
+	        this.serial = source["serial"];
+	        this.biosVendor = source["biosVendor"];
+	        this.biosVersion = source["biosVersion"];
+	        this.biosDate = source["biosDate"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	    }
+	}
+	export class NetHardwareInfo {
+	    name: string;
+	    manufacturer: string;
+	    macAddress: string;
+	    speedMbps: number;
+	    ipv4: string;
+	    status: string;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NetHardwareInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.manufacturer = source["manufacturer"];
+	        this.macAddress = source["macAddress"];
+	        this.speedMbps = source["speedMbps"];
+	        this.ipv4 = source["ipv4"];
+	        this.status = source["status"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	    }
+	}
+	export class RAMStick {
+	    capacity: number;
+	    speedMHz: number;
+	    memType: string;
+	    voltageMV: number;
+	    manufacturer: string;
+	    partNumber: string;
+	    slot: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RAMStick(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.capacity = source["capacity"];
+	        this.speedMHz = source["speedMHz"];
+	        this.memType = source["memType"];
+	        this.voltageMV = source["voltageMV"];
+	        this.manufacturer = source["manufacturer"];
+	        this.partNumber = source["partNumber"];
+	        this.slot = source["slot"];
+	    }
+	}
+	export class SoftwareUpdate {
+	    name: string;
+	    id: string;
+	    currentVer: string;
+	    availableVer: string;
+	    source: string;
+	    status: string;
+	    statusLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SoftwareUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.id = source["id"];
+	        this.currentVer = source["currentVer"];
+	        this.availableVer = source["availableVer"];
+	        this.source = source["source"];
+	        this.status = source["status"];
+	        this.statusLabel = source["statusLabel"];
+	    }
+	}
+	export class SoftwareScanResult {
+	    wingetAvailable: boolean;
+	    totalOutdated: number;
+	    veryObsoleteCount: number;
+	    elapsedMs: number;
+	    error: string;
+	    items: SoftwareUpdate[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SoftwareScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.wingetAvailable = source["wingetAvailable"];
+	        this.totalOutdated = source["totalOutdated"];
+	        this.veryObsoleteCount = source["veryObsoleteCount"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.error = source["error"];
+	        this.items = this.convertValues(source["items"], SoftwareUpdate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SystemHardwareReport {
+	    computerName: string;
+	    systemVendor: string;
+	    systemModel: string;
+	    systemSerial: string;
+	    systemUrl: string;
+	    osName: string;
+	    osVersion: string;
+	    osBuild: string;
+	    osArch: string;
+	    uptimeLabel: string;
+	    totalRam: number;
+	    freeRam: number;
+	    usedRam: number;
+	    ramSlots: number;
+	    battery: BatteryInfo;
+	    cpu: CPUInfo;
+	    gpus: GPUInfo[];
+	    ramSticks: RAMStick[];
+	    motherboard: MotherboardInfo;
+	    disks: DiskHardwareInfo[];
+	    network: NetHardwareInfo[];
+	    audio: AudioHardwareInfo[];
+	    updaters: ManufacturerUpdater[];
+	    elapsedMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SystemHardwareReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.computerName = source["computerName"];
+	        this.systemVendor = source["systemVendor"];
+	        this.systemModel = source["systemModel"];
+	        this.systemSerial = source["systemSerial"];
+	        this.systemUrl = source["systemUrl"];
+	        this.osName = source["osName"];
+	        this.osVersion = source["osVersion"];
+	        this.osBuild = source["osBuild"];
+	        this.osArch = source["osArch"];
+	        this.uptimeLabel = source["uptimeLabel"];
+	        this.totalRam = source["totalRam"];
+	        this.freeRam = source["freeRam"];
+	        this.usedRam = source["usedRam"];
+	        this.ramSlots = source["ramSlots"];
+	        this.battery = this.convertValues(source["battery"], BatteryInfo);
+	        this.cpu = this.convertValues(source["cpu"], CPUInfo);
+	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
+	        this.ramSticks = this.convertValues(source["ramSticks"], RAMStick);
+	        this.motherboard = this.convertValues(source["motherboard"], MotherboardInfo);
+	        this.disks = this.convertValues(source["disks"], DiskHardwareInfo);
+	        this.network = this.convertValues(source["network"], NetHardwareInfo);
+	        this.audio = this.convertValues(source["audio"], AudioHardwareInfo);
+	        this.updaters = this.convertValues(source["updaters"], ManufacturerUpdater);
+	        this.elapsedMs = source["elapsedMs"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UpgradeResult {
+	    success: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpgradeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.success = source["success"];
+	        this.message = source["message"];
+	    }
+	}
+
+}
+

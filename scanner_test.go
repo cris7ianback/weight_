@@ -1,0 +1,199 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestScanDirectoryAndBuildFolderView(t *testing.T) {
+	tmp := t.TempDir()
+
+	// Create structure:
+	// tmp/
+	//   big/
+	//     nested/
+	//       large.bin (5000 bytes)
+	//     medium.bin  (2000 bytes)
+	//   small/
+	//     tiny.bin    (500 bytes)
+	//   root.bin      (1000 bytes)
+	mustWrite := func(rel string, size int) {
+		t.Helper()
+		full := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", full, err)
+		}
+		if err := os.WriteFile(full, make([]byte, size), 0o644); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+	}
+
+	mustWrite(filepath.Join("big", "nested", "large.bin"), 5000)
+	mustWrite(filepath.Join("big", "medium.bin"), 2000)
+	mustWrite(filepath.Join("small", "tiny.bin"), 500)
+	mustWrite("root.bin", 1000)
+
+	res, err := ScanDirectory(context.Background(), tmp, nil)
+	if err != nil {
+		t.Fatalf("ScanDirectory failed: %v", err)
+	}
+
+	if res.Root.TotalSize != 8500 {
+		t.Fatalf("expected root total 8500, got %d", res.Root.TotalSize)
+	}
+	if res.Root.FileCount != 4 {
+		t.Fatalf("expected 4 files, got %d", res.Root.FileCount)
+	}
+
+	rootView := res.BuildFolderView(tmp)
+	if len(rootView.Items) != 3 {
+		t.Fatalf("expected 3 top-level items, got %d", len(rootView.Items))
+	}
+	// Sorted descending: big (7000), root.bin (1000), small (500)
+	if rootView.Items[0].Name != "big" || rootView.Items[0].Size != 7000 || !rootView.Items[0].IsDir {
+		t.Fatalf("unexpected first item: %+v", rootView.Items[0])
+	}
+	if rootView.Items[1].Name != "root.bin" || rootView.Items[1].Size != 1000 || rootView.Items[1].IsDir {
+		t.Fatalf("unexpected second item: %+v", rootView.Items[1])
+	}
+	if rootView.Items[2].Name != "small" || rootView.Items[2].Size != 500 || !rootView.Items[2].IsDir {
+		t.Fatalf("unexpected third item: %+v", rootView.Items[2])
+	}
+
+	// Drill down into big/nested
+	nestedPath := filepath.Join(tmp, "big", "nested")
+	nestedView := res.BuildFolderView(nestedPath)
+	if nestedView.TotalSize != 5000 {
+		t.Fatalf("expected nested total 5000, got %d", nestedView.TotalSize)
+	}
+	if len(nestedView.Breadcrumbs) != 3 {
+		t.Fatalf("expected 3 breadcrumbs, got %d", len(nestedView.Breadcrumbs))
+	}
+	if nestedView.ParentPath != filepath.Join(tmp, "big") {
+		t.Fatalf("unexpected parent path: %s", nestedView.ParentPath)
+	}
+}
+
+func TestMeasureAndCleanDirectoryContents(t *testing.T) {
+	tmp := t.TempDir()
+	sub := filepath.Join(tmp, "cache_sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "a.tmp"), make([]byte, 1200), 0o644); err != nil {
+		t.Fatalf("write a: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "b.tmp"), make([]byte, 800), 0o644); err != nil {
+		t.Fatalf("write b: %v", err)
+	}
+
+	sz, cnt := measureDirStats(context.Background(), tmp)
+	if sz != 2000 || cnt != 2 {
+		t.Fatalf("expected 2000 bytes & 2 files, got %d & %d", sz, cnt)
+	}
+
+	freed, del, skip := cleanDirectoryContents(tmp)
+	if freed != 2000 || del < 2 || skip != 0 {
+		t.Fatalf("unexpected clean result: freed=%d del=%d skip=%d", freed, del, skip)
+	}
+
+	// Root directory itself must still exist and be empty
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatalf("expected root dir to remain: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected empty dir after clean, got %d entries", len(entries))
+	}
+}
+
+func TestFindDuplicatesInResult(t *testing.T) {
+	tmp := t.TempDir()
+
+	dupContent := make([]byte, 20000)
+	for i := range dupContent {
+		dupContent[i] = byte(i % 251)
+	}
+	diffSameSize := make([]byte, 20000)
+	copy(diffSameSize, dupContent)
+	diffSameSize[10000] ^= 0xFF // Differs only in the middle (tests stage 3 full hash!)
+
+	uniqueContent := make([]byte, 15000)
+	for i := range uniqueContent {
+		uniqueContent[i] = byte((i * 7) % 251)
+	}
+
+	write := func(rel string, data []byte) {
+		t.Helper()
+		full := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	write(filepath.Join("a", "photo.jpg"), dupContent)
+	write(filepath.Join("b", "photo_copy.jpg"), dupContent)
+	write(filepath.Join("c", "same_size_different_mid.jpg"), diffSameSize)
+	write(filepath.Join("d", "unique.bin"), uniqueContent)
+
+	scanRes, err := ScanDirectory(context.Background(), tmp, nil)
+	if err != nil {
+		t.Fatalf("ScanDirectory failed: %v", err)
+	}
+
+	dupRes, err := FindDuplicatesInResult(context.Background(), scanRes, 1024)
+	if err != nil {
+		t.Fatalf("FindDuplicatesInResult failed: %v", err)
+	}
+
+	if dupRes.TotalGroups != 1 {
+		t.Fatalf("expected 1 duplicate group, got %d", dupRes.TotalGroups)
+	}
+	if dupRes.TotalDuplicateFiles != 1 {
+		t.Fatalf("expected 1 redundant copy, got %d", dupRes.TotalDuplicateFiles)
+	}
+	if dupRes.TotalWastedBytes != 20000 {
+		t.Fatalf("expected 20000 wasted bytes, got %d", dupRes.TotalWastedBytes)
+	}
+	if len(dupRes.Groups[0].Files) != 2 {
+		t.Fatalf("expected 2 files in group, got %d", len(dupRes.Groups[0].Files))
+	}
+}
+
+func TestParseWingetUpgradeOutput(t *testing.T) {
+	sample := "\r  - \rNombre                         Id                        Versión       Disponible    Origen\r\n" +
+		"-------------------------------------------------------------------------------------------\r\n" +
+		"Google Chrome                  Google.Chrome             122.0.6261    131.0.6778    winget\r\n" +
+		"Visual Studio Code             Microsoft.VSCode          1.95.1        1.96.2        winget\r\n" +
+		"Git                            Git.Git                   2.40.0        2.47.1        winget\r\n" +
+		"3 actualizaciones disponibles.\r\n"
+
+	items := parseWingetUpgradeOutput(sample)
+	if len(items) != 3 {
+		t.Fatalf("expected 3 items, got %d", len(items))
+	}
+
+	// Obsolete items should be sorted first (Git: minor +7, Chrome: major +9)
+	if items[0].Status != "obsolete" || items[1].Status != "obsolete" {
+		t.Fatalf("expected first 2 items to be obsolete, got %+v and %+v", items[0], items[1])
+	}
+	if items[2].ID != "Microsoft.VSCode" || items[2].Status != "outdated" {
+		t.Fatalf("expected VSCode to be outdated, got %+v", items[2])
+	}
+}
+
+func TestNormalizeUninstallCommand(t *testing.T) {
+	got := normalizeUninstallCommand("MsiExec.exe /I{12345678-ABCD-1234-ABCD-1234567890AB}")
+	want := "MsiExec.exe /X{12345678-ABCD-1234-ABCD-1234567890AB}"
+	if got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+	if formatInstallDate("20261129") != "2026-11-29" {
+		t.Fatalf("unexpected formatted date: %s", formatInstallDate("20261129"))
+	}
+}
