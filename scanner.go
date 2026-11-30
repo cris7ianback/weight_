@@ -414,3 +414,72 @@ func (r *ScanResult) BuildFolderView(path string) *FolderView {
 		Items:         items,
 	}
 }
+
+// GetLargestFiles returns the top N largest individual files across the entire scanned tree.
+func (r *ScanResult) GetLargestFiles(limit int) []ItemView {
+	if limit <= 0 {
+		limit = 100
+	}
+	rootSize := r.Root.TotalSize
+
+	type fileRef struct {
+		name    string
+		dir     string
+		size    int64
+		modTime int64
+	}
+
+	var all []fileRef
+	var collect func(n *DirNode)
+	collect = func(n *DirNode) {
+		for _, f := range n.Files {
+			if f.Size > 0 {
+				all = append(all, fileRef{
+					name:    f.Name,
+					dir:     n.Path,
+					size:    f.Size,
+					modTime: f.ModTime,
+				})
+			}
+		}
+		for _, sub := range n.Subdirs {
+			collect(sub)
+		}
+	}
+	collect(r.Root)
+
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].size > all[j].size
+	})
+	if len(all) > limit {
+		all = all[:limit]
+	}
+
+	maxSz := int64(0)
+	if len(all) > 0 {
+		maxSz = all[0].size
+	}
+
+	res := make([]ItemView, 0, len(all))
+	for _, f := range all {
+		pctRoot := 0.0
+		if rootSize > 0 {
+			pctRoot = (float64(f.size) / float64(rootSize)) * 100
+		}
+		pctRel := 0.0
+		if maxSz > 0 {
+			pctRel = (float64(f.size) / float64(maxSz)) * 100
+		}
+		res = append(res, ItemView{
+			Name:            f.name,
+			Path:            filepath.Join(f.dir, f.name),
+			Size:            f.size,
+			IsDir:           false,
+			FileCount:       1,
+			PercentOfParent: pctRel,
+			PercentOfRoot:   pctRoot,
+			ModTime:         f.modTime,
+		})
+	}
+	return res
+}

@@ -36,6 +36,7 @@ type GPUInfo struct {
 	AdapterRAM    int64  `json:"adapterRam"`
 	Resolution    string `json:"resolution"`
 	RefreshRate   int    `json:"refreshRate"`
+	TempC         int    `json:"tempC"`
 	DriverVersion string `json:"driverVersion"`
 	DriverDate    string `json:"driverDate"`
 	VendorURL     string `json:"vendorUrl"`
@@ -73,6 +74,9 @@ type DiskHardwareInfo struct {
 	InterfaceType string `json:"interfaceType"`
 	MediaType     string `json:"mediaType"`
 	HealthStatus  string `json:"healthStatus"`
+	TempC         int    `json:"tempC"`
+	WearPercent   int    `json:"wearPercent"`
+	PowerOnHours  int    `json:"powerOnHours"`
 	Firmware      string `json:"firmware"`
 	Serial        string `json:"serial"`
 }
@@ -96,10 +100,13 @@ type AudioHardwareInfo struct {
 	Status       string `json:"status"`
 }
 
-// BatteryInfo holds laptop battery telemetry if present.
+// BatteryInfo holds laptop battery telemetry & health if present.
 type BatteryInfo struct {
 	Present       bool   `json:"present"`
 	ChargePercent int    `json:"chargePercent"`
+	HealthPercent int    `json:"healthPercent"`
+	DesignMWh     int64  `json:"designMWh"`
+	FullChargeMWh int64  `json:"fullChargeMWh"`
 	Status        string `json:"status"`
 }
 
@@ -379,8 +386,10 @@ type rawHardwarePayload struct {
 	FreeRAMKB    int64  `json:"freeRamKB"`
 	RAMSlots     int    `json:"ramSlots"`
 	Battery      *struct {
-		Charge int `json:"EstimatedChargeRemaining"`
-		Status int `json:"BatteryStatus"`
+		Charge        int   `json:"EstimatedChargeRemaining"`
+		Status        int   `json:"BatteryStatus"`
+		DesignMWh     int64 `json:"DesignMWh"`
+		FullChargeMWh int64 `json:"FullChargeMWh"`
 	} `json:"battery"`
 	CPU struct {
 		Name         string `json:"Name"`
@@ -446,6 +455,28 @@ if ($os.LastBootUpTime) { $uptime = [int64]((Get-Date) - $os.LastBootUpTime).Tot
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name, Manufacturer, SocketDesignation, NumberOfCores, NumberOfLogicalProcessors, CurrentClockSpeed, MaxClockSpeed, L2CacheSize, L3CacheSize, LoadPercentage
 $memArr = Get-CimInstance Win32_PhysicalMemoryArray | Select-Object -First 1
 $bat = Get-CimInstance Win32_Battery | Select-Object -First 1 EstimatedChargeRemaining, BatteryStatus
+if ($bat) {
+    $bStatic = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1
+    $bFull = Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity | Select-Object -First 1
+    $bat = [PSCustomObject]@{
+        EstimatedChargeRemaining = [int]$bat.EstimatedChargeRemaining
+        BatteryStatus            = [int]$bat.BatteryStatus
+        DesignMWh                = [int64]$bStatic.DesignedCapacity
+        FullChargeMWh            = [int64]$bFull.FullChargedCapacity
+    }
+}
+
+# Optional NVIDIA GPU temperatures via nvidia-smi
+$nvTemps = @{}
+$nvCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if ($nvCmd) {
+    (& nvidia-smi --query-gpu=name,temperature.gpu --format=csv,noheader,nounits 2>$null) | ForEach-Object {
+        $parts = $_ -split ','
+        if ($parts.Length -ge 2) {
+            $nvTemps[$parts[0].Trim().ToLower()] = [int]($parts[1].Trim())
+        }
+    }
+}
 
 # Accurate GPU VRAM (>4GB support via registry qwMemorySize)
 $regVram = @{}
@@ -461,12 +492,18 @@ $gpus = Get-CimInstance Win32_VideoController | ForEach-Object {
     if ($_.CurrentHorizontalResolution -and $_.CurrentVerticalResolution) {
         $res = "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)"
     }
+    $gTemp = 0
+    $gKey = ($_.Name).ToLower()
+    foreach ($k in $nvTemps.Keys) {
+        if ($gKey -like "*$k*" -or $k -like "*$gKey*") { $gTemp = $nvTemps[$k]; break }
+    }
     [PSCustomObject]@{
         Name          = $_.Name
         Processor     = $_.VideoProcessor
         AdapterRAM    = $vram
         Resolution    = $res
         RefreshRate   = [int]$_.CurrentRefreshRate
+        TempC         = $gTemp
         DriverVersion = $_.DriverVersion
         DriverDate    = if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { '' }
     }
@@ -476,21 +513,33 @@ $ram = Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity, Speed, Con
 $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1 Manufacturer, Product, Version, SerialNumber
 $bios = Get-CimInstance Win32_BIOS | Select-Object -First 1 Manufacturer, SMBIOSBIOSVersion, @{Name='ReleaseDate';Expression={if($_.ReleaseDate){$_.ReleaseDate.ToString('yyyy-MM-dd')}else{''}}}
 
-# Physical disks with SSD/HDD & HealthStatus via Storage module fallback to Win32_DiskDrive
+# Physical disks with SSD/HDD, HealthStatus & SMART reliability counters (Temperature, Wear, PowerOnHours)
 $physMap = @{}
+$smartMap = @{}
 Get-PhysicalDisk | ForEach-Object {
     $physMap[$_.FriendlyName] = $_
+    $rc = $_ | Get-StorageReliabilityCounter
+    if ($rc) { $smartMap[$_.FriendlyName] = $rc }
 }
 $disks = Get-CimInstance Win32_DiskDrive | ForEach-Object {
     $mType = $_.MediaType
     $health = ""
     $fw = $_.FirmwareRevision
     $bus = $_.InterfaceType
+    $dTemp = 0
+    $dWear = 0
+    $dHours = 0
     if ($physMap.ContainsKey($_.Model)) {
         $pd = $physMap[$_.Model]
         if ($pd.MediaType -and $pd.MediaType -ne 'Unspecified') { $mType = [string]$pd.MediaType }
         if ($pd.HealthStatus) { $health = [string]$pd.HealthStatus }
         if ($pd.BusType) { $bus = [string]$pd.BusType }
+    }
+    if ($smartMap.ContainsKey($_.Model)) {
+        $sc = $smartMap[$_.Model]
+        if ($sc.Temperature) { $dTemp = [int]$sc.Temperature }
+        if ($sc.Wear) { $dWear = [int]$sc.Wear }
+        if ($sc.PowerOnHours) { $dHours = [int]$sc.PowerOnHours }
     }
     [PSCustomObject]@{
         Model         = $_.Model
@@ -498,6 +547,9 @@ $disks = Get-CimInstance Win32_DiskDrive | ForEach-Object {
         InterfaceType = $bus
         MediaType     = $mType
         HealthStatus  = $health
+        TempC         = $dTemp
+        WearPercent   = $dWear
+        PowerOnHours  = $dHours
         Firmware      = $fw
         Serial        = $_.SerialNumber
     }
@@ -571,6 +623,7 @@ $audio = Get-CimInstance Win32_SoundDevice | Select-Object Name, Manufacturer, S
 		AdapterRAM    int64  `json:"AdapterRAM"`
 		Resolution    string `json:"Resolution"`
 		RefreshRate   int    `json:"RefreshRate"`
+		TempC         int    `json:"TempC"`
 		DriverVersion string `json:"DriverVersion"`
 		DriverDate    string `json:"DriverDate"`
 	}
@@ -586,6 +639,7 @@ $audio = Get-CimInstance Win32_SoundDevice | Select-Object Name, Manufacturer, S
 			AdapterRAM:    g.AdapterRAM,
 			Resolution:    strings.TrimSpace(g.Resolution),
 			RefreshRate:   g.RefreshRate,
+			TempC:         g.TempC,
 			DriverVersion: strings.TrimSpace(g.DriverVersion),
 			DriverDate:    strings.TrimSpace(g.DriverDate),
 			VendorURL:     u,
@@ -637,6 +691,9 @@ $audio = Get-CimInstance Win32_SoundDevice | Select-Object Name, Manufacturer, S
 		InterfaceType string `json:"InterfaceType"`
 		MediaType     string `json:"MediaType"`
 		HealthStatus  string `json:"HealthStatus"`
+		TempC         int    `json:"TempC"`
+		WearPercent   int    `json:"WearPercent"`
+		PowerOnHours  int    `json:"PowerOnHours"`
 		Firmware      string `json:"Firmware"`
 		Serial        string `json:"Serial"`
 	}
@@ -655,6 +712,9 @@ $audio = Get-CimInstance Win32_SoundDevice | Select-Object Name, Manufacturer, S
 			InterfaceType: strings.TrimSpace(d.InterfaceType),
 			MediaType:     strings.TrimSpace(d.MediaType),
 			HealthStatus:  health,
+			TempC:         d.TempC,
+			WearPercent:   d.WearPercent,
+			PowerOnHours:  d.PowerOnHours,
 			Firmware:      strings.TrimSpace(d.Firmware),
 			Serial:        strings.TrimSpace(d.Serial),
 		})
@@ -711,6 +771,15 @@ $audio = Get-CimInstance Win32_SoundDevice | Select-Object Name, Manufacturer, S
 	if payload.Battery != nil {
 		bat.Present = true
 		bat.ChargePercent = payload.Battery.Charge
+		bat.DesignMWh = payload.Battery.DesignMWh
+		bat.FullChargeMWh = payload.Battery.FullChargeMWh
+		if bat.DesignMWh > 0 && bat.FullChargeMWh > 0 {
+			hp := int((float64(bat.FullChargeMWh) / float64(bat.DesignMWh)) * 100)
+			if hp > 100 {
+				hp = 100
+			}
+			bat.HealthPercent = hp
+		}
 		switch payload.Battery.Status {
 		case 2, 6, 7, 8, 9:
 			bat.Status = "Cargando / Conectada"

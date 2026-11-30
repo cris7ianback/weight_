@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -316,4 +318,105 @@ exit $p.ExitCode
 		Success: true,
 		Message: fmt.Sprintf("%s se desinstaló automáticamente.", appName),
 	}, nil
+}
+
+// FindAppLeftovers scans AppData, ProgramData, and the app's install location for orphaned folders after uninstall.
+func FindAppLeftovers(ctx context.Context, appName, installLocation string) []JunkItem {
+	// Extract clean searchable tokens from appName (e.g. "Discord 1.0" -> "discord")
+	cleanName := strings.TrimSpace(appName)
+	lowerName := strings.ToLower(cleanName)
+	// Strip trailing version numbers/parentheses
+	baseToken := regexp.MustCompile(`[\(\[].*?[\)\]]`).ReplaceAllString(lowerName, "")
+	baseToken = regexp.MustCompile(`\s+v?\d+(\.\d+)*.*$`).ReplaceAllString(strings.TrimSpace(baseToken), "")
+	baseToken = strings.TrimSpace(baseToken)
+
+	// Guard against overly generic or tiny names that could match unrelated folders
+	blocked := map[string]bool{
+		"microsoft": true, "windows": true, "system": true, "common": true,
+		"google": true, "adobe": true, "intel": true, "nvidia": true, "amd": true,
+		"app": true, "update": true, "setup": true, "driver": true, "runtime": true,
+	}
+
+	var items []JunkItem
+	seen := make(map[string]bool)
+
+	addIfDir := func(p, reason string) {
+		if p == "" {
+			return
+		}
+		norm := normalizePath(p)
+		if seen[norm] {
+			return
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.IsDir() || isReparsePoint(info) {
+			return
+		}
+		sz, cnt := measureDirStats(ctx, p)
+		if sz == 0 && cnt == 0 {
+			return
+		}
+		seen[norm] = true
+		items = append(items, JunkItem{
+			ID:         norm,
+			Name:       filepath.Base(p),
+			Path:       p,
+			Size:       sz,
+			FileCount:  cnt,
+			IsDir:      true,
+			SafeDelete: false,
+			Reason:     reason,
+		})
+	}
+
+	// 1. Remaining InstallLocation folder (only if it's not a root/Program Files dir itself)
+	if loc := strings.TrimSpace(installLocation); loc != "" {
+		cleanLoc := filepath.Clean(loc)
+		lowerLoc := strings.ToLower(cleanLoc)
+		if len(cleanLoc) > 10 &&
+			!strings.HasSuffix(lowerLoc, `\program files`) &&
+			!strings.HasSuffix(lowerLoc, `\program files (x86)`) &&
+			!strings.HasSuffix(lowerLoc, `\appdata\local`) &&
+			!strings.HasSuffix(lowerLoc, `\appdata\roaming`) {
+			addIfDir(cleanLoc, "Carpeta de instalación residual")
+		}
+	}
+
+	// 2. Scan AppData\Local, AppData\Roaming, and ProgramData for exact/close folder matches
+	if len(baseToken) >= 4 && !blocked[baseToken] {
+		roots := []struct {
+			dir   string
+			label string
+		}{
+			{os.Getenv("LOCALAPPDATA"), "Residuo en AppData\\Local"},
+			{os.Getenv("APPDATA"), "Residuo en AppData\\Roaming"},
+			{os.Getenv("ProgramData"), "Residuo en ProgramData"},
+		}
+		compactToken := strings.ReplaceAll(baseToken, " ", "")
+
+		for _, r := range roots {
+			if r.dir == "" {
+				continue
+			}
+			entries, err := os.ReadDir(r.dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				eLower := strings.ToLower(e.Name())
+				eCompact := strings.ReplaceAll(eLower, " ", "")
+				if eLower == baseToken || eCompact == compactToken {
+					addIfDir(filepath.Join(r.dir, e.Name()), r.label)
+				}
+			}
+		}
+	}
+
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].Size > items[j].Size
+	})
+	return items
 }

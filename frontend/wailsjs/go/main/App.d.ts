@@ -14,6 +14,8 @@ export function CleanJunk(arg1:main.CleanRequest):Promise<main.CleanResult>;
 
 export function FindDuplicates(arg1:number):Promise<main.DuplicateScanResult>;
 
+export function FindLeftovers(arg1:string,arg2:string):Promise<Array<main.JunkItem>>;
+
 export function GetDrives():Promise<Array<main.DriveInfo>>;
 
 export function GetFolderView(arg1:string):Promise<main.FolderView>;
@@ -21,6 +23,10 @@ export function GetFolderView(arg1:string):Promise<main.FolderView>;
 export function GetHardware():Promise<main.SystemHardwareReport>;
 
 export function GetInstalledApps():Promise<main.InstalledAppsResult>;
+
+export function GetLargestFiles(arg1:number):Promise<Array<main.ItemView>>;
+
+export function GetStartupItems():Promise<main.StartupListResult>;
 
 export function InstallDriversByIDs(arg1:Array<string>,arg2:string):Promise<main.UpgradeResult>;
 
@@ -39,6 +45,8 @@ export function ScanJunk():Promise<main.JunkScanResult>;
 export function SelectFolder():Promise<string>;
 
 export function StartScan(arg1:string):Promise<void>;
+
+export function ToggleStartupItem(arg1:string,arg2:string,arg3:boolean):Promise<main.UpgradeResult>;
 
 export function TrashFiles(arg1:Array<string>):Promise<main.CleanResult>;
 

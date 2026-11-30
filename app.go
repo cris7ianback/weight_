@@ -215,3 +215,29 @@ func (a *App) GetInstalledApps() (*InstalledAppsResult, error) {
 func (a *App) UninstallApp(appName, quietUninstallString, uninstallString string, isUserScoped bool) (*UpgradeResult, error) {
 	return RunAppUninstaller(a.ctx, appName, quietUninstallString, uninstallString, isUserScoped)
 }
+
+// FindLeftovers scans AppData/ProgramData/InstallLocation for orphaned folders after uninstalling an app.
+func (a *App) FindLeftovers(appName, installLocation string) []JunkItem {
+	return FindAppLeftovers(a.ctx, appName, installLocation)
+}
+
+// GetLargestFiles returns the top N largest individual files across the most recently scanned drive/folder.
+func (a *App) GetLargestFiles(limit int) ([]ItemView, error) {
+	a.mu.Lock()
+	res := a.lastResult
+	a.mu.Unlock()
+	if res == nil {
+		return nil, errors.New("primero escanea un disco o carpeta")
+	}
+	return res.GetLargestFiles(limit), nil
+}
+
+// GetStartupItems lists programs configured to launch at Windows startup.
+func (a *App) GetStartupItems() (*StartupListResult, error) {
+	return ListStartupItems(a.ctx)
+}
+
+// ToggleStartupItem enables or disables a Windows startup item safely via StartupApproved.
+func (a *App) ToggleStartupItem(name, scope string, enabled bool) (*UpgradeResult, error) {
+	return SetStartupItemEnabled(a.ctx, name, scope, enabled)
+}

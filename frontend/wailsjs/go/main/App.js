@@ -26,6 +26,10 @@ export function FindDuplicates(arg1) {
   return window['go']['main']['App']['FindDuplicates'](arg1);
 }
 
+export function FindLeftovers(arg1, arg2) {
+  return window['go']['main']['App']['FindLeftovers'](arg1, arg2);
+}
+
 export function GetDrives() {
   return window['go']['main']['App']['GetDrives']();
 }
@@ -40,6 +44,14 @@ export function GetHardware() {
 
 export function GetInstalledApps() {
   return window['go']['main']['App']['GetInstalledApps']();
+}
+
+export function GetLargestFiles(arg1) {
+  return window['go']['main']['App']['GetLargestFiles'](arg1);
+}
+
+export function GetStartupItems() {
+  return window['go']['main']['App']['GetStartupItems']();
 }
 
 export function InstallDriversByIDs(arg1, arg2) {
@@ -76,6 +88,10 @@ export function SelectFolder() {
 
 export function StartScan(arg1) {
   return window['go']['main']['App']['StartScan'](arg1);
+}
+
+export function ToggleStartupItem(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ToggleStartupItem'](arg1, arg2, arg3);
 }
 
 export function TrashFiles(arg1) {

@@ -962,6 +962,61 @@ html, body {
     text-transform: uppercase;
 }
 
+/* Minimalist Toggle Switch (Startup Manager) */
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 19px;
+    flex-shrink: 0;
+}
+
+.switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.switch-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background: var(--bg-active);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.switch-slider::before {
+    content: "";
+    position: absolute;
+    height: 13px;
+    width: 13px;
+    left: 2px;
+    top: 2px;
+    background: var(--text-muted);
+    border-radius: 50%;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.switch input:checked + .switch-slider {
+    background: var(--text);
+    border-color: var(--text);
+}
+
+.switch input:checked + .switch-slider::before {
+    transform: translateX(15px);
+    background: var(--bg);
+}
+
+.top-file-path {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .junk-cat-right {
     display: flex;
     align-items: center;

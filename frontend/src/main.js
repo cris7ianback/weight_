@@ -20,6 +20,10 @@ import {
     InstallManufacturerUpdater,
     GetInstalledApps,
     UninstallApp,
+    FindLeftovers,
+    GetLargestFiles,
+    GetStartupItems,
+    ToggleStartupItem,
 } from '../wailsjs/go/main/App';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 
@@ -38,6 +42,8 @@ const state = {
     error: '',
     searchQuery: '',
     onlyFolders: false,
+    showTopFiles: false,
+    topFiles: null,
     visibleLimit: PAGE_SIZE,
 
     // Duplicates
@@ -83,7 +89,8 @@ const state = {
     hwError: '',
     hwCopied: false,
 
-    // Uninstaller (Programas)
+    // Uninstaller & Startup (Programas)
+    appsSubTab: 'installed', // 'installed' | 'startup'
     appsLoading: false,
     appsResult: null,
     appsError: '',
@@ -91,7 +98,14 @@ const state = {
     appsSort: 'size', // 'size' | 'name' | 'date'
     appsToast: '',
     appsUninstallingId: '',
-    appConfirmTarget: null, // full app object
+    appConfirmTarget: null,
+    leftoversAppName: '',
+    leftoversItems: [],
+
+    startupLoading: false,
+    startupResult: null,
+    startupError: '',
+    startupToast: '',
 };
 
 function formatBytes(bytes) {
@@ -170,6 +184,8 @@ async function beginScan(path) {
         elapsedMs: 0,
     };
     state.searchQuery = '';
+    state.showTopFiles = false;
+    state.topFiles = null;
     state.visibleLimit = PAGE_SIZE;
     render();
 
@@ -585,6 +601,8 @@ async function executeUninstallApp() {
     state.appConfirmTarget = null;
     state.appsUninstallingId = target.id;
     state.appsToast = '';
+    state.leftoversAppName = '';
+    state.leftoversItems = [];
     render();
     try {
         const res = await UninstallApp(
@@ -595,6 +613,11 @@ async function executeUninstallApp() {
         );
         state.appsToast = res.message;
         if (res.success) {
+            const leftovers = (await FindLeftovers(target.name, target.installLocation || '')) || [];
+            if (leftovers.length > 0) {
+                state.leftoversAppName = target.name;
+                state.leftoversItems = leftovers;
+            }
             await runAppsCheck();
         }
     } catch (err) {
@@ -603,6 +626,60 @@ async function executeUninstallApp() {
         state.appsUninstallingId = '';
         render();
     }
+}
+
+async function cleanLeftoversNow() {
+    if (!state.leftoversItems.length) return;
+    const paths = state.leftoversItems.map((it) => it.path);
+    try {
+        const res = await TrashFiles(paths);
+        state.appsToast = `Residuos eliminados: ${formatBytes(res.freedBytes)} enviados a la Papelera.`;
+        state.leftoversAppName = '';
+        state.leftoversItems = [];
+    } catch (err) {
+        state.appsToast = `Error limpiando residuos: ${err}`;
+    }
+    render();
+}
+
+async function runStartupCheck() {
+    state.startupLoading = true;
+    state.startupError = '';
+    render();
+    try {
+        state.startupResult = await GetStartupItems();
+    } catch (err) {
+        state.startupError = String(err);
+    } finally {
+        state.startupLoading = false;
+        render();
+    }
+}
+
+async function handleToggleStartup(name, scope, enabled) {
+    state.startupToast = '';
+    try {
+        const res = await ToggleStartupItem(name, scope, enabled);
+        state.startupToast = res.message;
+        await runStartupCheck();
+    } catch (err) {
+        state.startupToast = `Error: ${err}`;
+        render();
+    }
+}
+
+async function toggleTopFilesMode() {
+    if (!state.view) return;
+    state.showTopFiles = !state.showTopFiles;
+    if (state.showTopFiles && !state.topFiles) {
+        try {
+            state.topFiles = (await GetLargestFiles(100)) || [];
+        } catch (err) {
+            console.error(err);
+            state.topFiles = [];
+        }
+    }
+    render();
 }
 
 function getFilteredApps() {
@@ -738,7 +815,10 @@ function renderNavBar() {
                     <strong>${formatBytes(v.totalSize)}</strong>
                 </span>
                 <input id="search-input" class="search-input" type="text" placeholder="Filtrar..." value="${escapeHtml(state.searchQuery)}" />
-                <button id="btn-toggle-dirs" class="filter-pill ${state.onlyFolders ? 'active' : ''}" title="Mostrar solo carpetas">
+                <button id="btn-toggle-topfiles" class="filter-pill ${state.showTopFiles ? 'active' : ''}" title="Ver los 100 archivos más pesados de todo el disco">
+                    Top 100 archivos
+                </button>
+                <button id="btn-toggle-dirs" class="filter-pill ${state.onlyFolders && !state.showTopFiles ? 'active' : ''}" ${state.showTopFiles ? 'disabled' : ''} title="Mostrar solo carpetas">
                     Solo carpetas
                 </button>
             </div>
@@ -773,7 +853,12 @@ function renderDisksMain() {
         `;
     }
 
-    const filtered = getFilteredItems();
+    const filtered = state.showTopFiles
+        ? (state.topFiles || []).filter((it) => {
+              const q = state.searchQuery.trim().toLowerCase();
+              return !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q);
+          })
+        : getFilteredItems();
     if (filtered.length === 0) {
         return `
             <main class="main-content">
@@ -794,14 +879,18 @@ function renderDisksMain() {
             const lvl = barLevelClass(pct);
             const titleMeta = item.isDir
                 ? `${item.name} — ${formatNumber(item.fileCount)} archivos, ${formatNumber(item.dirCount)} carpetas`
-                : item.name;
+                : item.path;
+            const parentDir = state.showTopFiles ? item.path.slice(0, item.path.lastIndexOf('\\')) : '';
 
             return `
                 <tr class="item-row ${item.isDir ? 'is-dir' : ''}" data-path="${escapeHtml(item.path)}" data-isdir="${item.isDir ? '1' : '0'}">
                     <td>
                         <div class="item-name-cell">
                             <span class="item-icon ${item.isDir ? 'dir' : 'file'}">${item.isDir ? icons.folder : icons.file}</span>
-                            <span class="item-name-text" title="${escapeHtml(titleMeta)}">${escapeHtml(item.name)}</span>
+                            <div style="min-width:0; display:flex; flex-direction:column;">
+                                <span class="item-name-text" title="${escapeHtml(titleMeta)}">${escapeHtml(item.name)}</span>
+                                ${parentDir ? `<span class="top-file-path" title="${escapeHtml(parentDir)}">${escapeHtml(parentDir)}</span>` : ''}
+                            </div>
                         </div>
                     </td>
                     <td>
@@ -1606,7 +1695,10 @@ function renderHardwareMain() {
             (g) => `
             <div class="hw-subitem">
                 <div>
-                    <div class="hw-card-value">${escapeHtml(g.name)}</div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span class="hw-card-value">${escapeHtml(g.name)}</span>
+                        ${g.tempC > 0 ? `<span class="safety-tag ${g.tempC >= 80 ? 'obsolete' : ''}">${g.tempC} °C</span>` : ''}
+                    </div>
                     <div class="hw-card-meta">
                         ${g.adapterRam > 0 ? `${formatBytes(g.adapterRam)} VRAM` : 'VRAM compartida'}${g.resolution ? ` · ${escapeHtml(g.resolution)}` : ''}${g.refreshRate > 0 ? ` @ ${g.refreshRate} Hz` : ''}
                     </div>
@@ -1640,20 +1732,30 @@ function renderHardwareMain() {
 
     const disksHtml = (h.disks || [])
         .map(
-            (d) => `
+            (d) => {
+                const smartMeta = [
+                    d.tempC > 0 ? `${d.tempC} °C` : '',
+                    d.wearPercent > 0 ? `Desgaste ${d.wearPercent}%` : '',
+                    d.powerOnHours > 0 ? `${formatNumber(d.powerOnHours)} h` : '',
+                ]
+                    .filter(Boolean)
+                    .join(' · ');
+                return `
             <div class="hw-subitem">
                 <div style="min-width:0;">
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                         <span class="hw-card-value">${escapeHtml(d.model)}</span>
                         ${d.healthStatus ? `<span class="safety-tag">${escapeHtml(d.healthStatus)}</span>` : ''}
+                        ${d.tempC > 0 ? `<span class="safety-tag ${d.tempC >= 55 ? 'review' : ''}">${d.tempC} °C</span>` : ''}
                     </div>
                     <div class="hw-card-meta">
-                        ${escapeHtml(d.interfaceType || 'Disco')}${d.mediaType ? ` · ${escapeHtml(d.mediaType)}` : ''}${d.firmware ? ` · FW ${escapeHtml(d.firmware)}` : ''}${d.serial ? ` · S/N ${escapeHtml(d.serial)}` : ''}
+                        ${escapeHtml(d.interfaceType || 'Disco')}${d.mediaType ? ` · ${escapeHtml(d.mediaType)}` : ''}${smartMeta ? ` · ${smartMeta}` : ''}${d.firmware ? ` · FW ${escapeHtml(d.firmware)}` : ''}
                     </div>
                 </div>
                 <span class="junk-item-size" style="flex-shrink:0;">${formatBytes(d.size)}</span>
             </div>
-        `
+        `;
+            }
         )
         .join('');
 
@@ -1706,7 +1808,11 @@ function renderHardwareMain() {
                         <div class="junk-total-label">Mi equipo · ${escapeHtml(h.computerName)}${h.systemSerial ? ` · S/N ${escapeHtml(h.systemSerial)}` : ''}</div>
                         <div class="junk-total-value">${escapeHtml(h.systemVendor)} ${escapeHtml(h.systemModel)}</div>
                         <div class="junk-total-sub">
-                            ${escapeHtml(h.osName)} (Build ${escapeHtml(h.osBuild || h.osVersion)}, ${escapeHtml(h.osArch)})${h.uptimeLabel ? ` · Encendido ${escapeHtml(h.uptimeLabel)}` : ''}${h.battery?.present ? ` · Batería ${h.battery.chargePercent}% (${escapeHtml(h.battery.status)})` : ''}
+                            ${escapeHtml(h.osName)} (Build ${escapeHtml(h.osBuild || h.osVersion)}, ${escapeHtml(h.osArch)})${h.uptimeLabel ? ` · Encendido ${escapeHtml(h.uptimeLabel)}` : ''}${
+                                h.battery?.present
+                                    ? ` · Batería ${h.battery.chargePercent}% (${escapeHtml(h.battery.status)})${h.battery.healthPercent > 0 ? ` · Salud ${h.battery.healthPercent}%` : ''}`
+                                    : ''
+                            }
                         </div>
                     </div>
                     <div class="junk-actions">
@@ -1789,13 +1895,121 @@ function renderHardwareMain() {
 }
 
 function renderAppsMain() {
+    const subTabsHtml = `
+        <div class="subtabs-row">
+            <div class="subtabs">
+                <button class="filter-pill ${state.appsSubTab === 'installed' ? 'active' : ''}" data-apps-subtab="installed">Instalados</button>
+                <button class="filter-pill ${state.appsSubTab === 'startup' ? 'active' : ''}" data-apps-subtab="startup">Inicio de Windows</button>
+            </div>
+        </div>
+    `;
+
+    // ---- STARTUP MANAGER SUBTAB ----
+    if (state.appsSubTab === 'startup') {
+        if (state.startupLoading) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${subTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <div class="spinner" style="width: 22px; height: 22px;"></div>
+                            <h2>Leyendo programas al inicio...</h2>
+                            <p>Consultando las claves de arranque de Windows.</p>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+
+        if (state.startupError) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${subTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <h2>No se pudo leer el inicio de Windows</h2>
+                            <p>${escapeHtml(state.startupError)}</p>
+                            <button id="btn-retry-startup" class="btn" style="margin-top: 8px;">Reintentar</button>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+
+        const sRes = state.startupResult;
+        const sItems = sRes?.items || [];
+        const sToastHtml = state.startupToast
+            ? `
+                <div class="junk-toast">
+                    <span>${escapeHtml(state.startupToast)}</span>
+                    <button id="btn-dismiss-startup-toast" class="btn btn-ghost">✕</button>
+                </div>
+            `
+            : '';
+
+        const sRowsHtml =
+            sItems.length === 0
+                ? `<div class="empty-state" style="height: 35vh;"><h2>Sin programas al inicio</h2><p>No hay aplicaciones configuradas para arrancar con Windows.</p></div>`
+                : sItems
+                      .map((it) => {
+                          const initial = (it.name || '?').trim().charAt(0).toUpperCase();
+                          const iconHtml = it.icon
+                              ? `<img class="app-icon-img" src="${it.icon}" alt="" loading="lazy" />`
+                              : `<span class="app-icon-fallback">${escapeHtml(initial)}</span>`;
+                          const scopeLabel = it.scope === 'HKLM' ? 'Sistema' : 'Usuario';
+                          return `
+                              <div class="update-row">
+                                  <div class="app-row-identity">
+                                      <div class="app-icon-box">${iconHtml}</div>
+                                      <div class="update-left">
+                                          <div class="junk-cat-title-row">
+                                              <span class="junk-cat-title">${escapeHtml(it.name)}</span>
+                                              <span class="safety-tag">${scopeLabel}</span>
+                                          </div>
+                                          <span class="junk-cat-desc" title="${escapeHtml(it.command)}">${escapeHtml(it.command)}</span>
+                                      </div>
+                                  </div>
+                                  <div class="update-right">
+                                      <span class="junk-cat-desc">${it.enabled ? 'Activo' : 'Desactivado'}</span>
+                                      <label class="switch" title="${it.enabled ? 'Desactivar al iniciar Windows' : 'Activar al iniciar Windows'}">
+                                          <input type="checkbox" class="startup-toggle-cb" data-st-name="${escapeHtml(it.name)}" data-st-scope="${escapeHtml(it.scope)}" ${it.enabled ? 'checked' : ''} />
+                                          <span class="switch-slider"></span>
+                                      </label>
+                                  </div>
+                              </div>
+                          `;
+                      })
+                      .join('');
+
+        return `
+            <main class="main-content">
+                <div class="junk-container">
+                    ${subTabsHtml}
+                    ${sToastHtml}
+                    <div class="junk-header">
+                        <div>
+                            <div class="junk-total-label">Inicio de Windows</div>
+                            <div class="junk-total-value">${sRes?.enabledCount || 0} activos</div>
+                            <div class="junk-total-sub">${sRes?.totalCount || 0} aplicaciones registradas al arranque · Desactiva las que no necesites para acelerar el encendido.</div>
+                        </div>
+                    </div>
+                    <div class="junk-list">${sRowsHtml}</div>
+                </div>
+            </main>
+        `;
+    }
+
+    // ---- INSTALLED APPS (UNINSTALLER) SUBTAB ----
     if (state.appsLoading) {
         return `
             <main class="main-content">
-                <div class="empty-state">
-                    <div class="spinner" style="width: 22px; height: 22px;"></div>
-                    <h2>Leyendo programas instalados...</h2>
-                    <p>Consultando el registro de aplicaciones de Windows.</p>
+                <div class="junk-container">
+                    ${subTabsHtml}
+                    <div class="empty-state" style="height: 50vh;">
+                        <div class="spinner" style="width: 22px; height: 22px;"></div>
+                        <h2>Leyendo programas instalados...</h2>
+                        <p>Consultando el registro de aplicaciones de Windows.</p>
+                    </div>
                 </div>
             </main>
         `;
@@ -1804,10 +2018,13 @@ function renderAppsMain() {
     if (state.appsError) {
         return `
             <main class="main-content">
-                <div class="empty-state">
-                    <h2>No se pudieron listar los programas</h2>
-                    <p>${escapeHtml(state.appsError)}</p>
-                    <button id="btn-retry-apps" class="btn" style="margin-top: 8px;">Reintentar</button>
+                <div class="junk-container">
+                    ${subTabsHtml}
+                    <div class="empty-state" style="height: 50vh;">
+                        <h2>No se pudieron listar los programas</h2>
+                        <p>${escapeHtml(state.appsError)}</p>
+                        <button id="btn-retry-apps" class="btn" style="margin-top: 8px;">Reintentar</button>
+                    </div>
                 </div>
             </main>
         `;
@@ -1824,6 +2041,35 @@ function renderAppsMain() {
             </div>
         `
         : '';
+
+    const leftoversTotal = (state.leftoversItems || []).reduce((acc, it) => acc + (it.size || 0), 0);
+    const leftoversBoxHtml =
+        state.leftoversItems && state.leftoversItems.length > 0
+            ? `
+                <div class="wu-box">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                        <div class="wu-box-title">Residuos encontrados tras desinstalar ${escapeHtml(state.leftoversAppName)} (${formatBytes(leftoversTotal)})</div>
+                        <div style="display:flex; gap:6px;">
+                            <button id="btn-dismiss-leftovers" class="btn btn-ghost">Ignorar</button>
+                            <button id="btn-clean-leftovers" class="btn btn-primary">Enviar a Papelera (${formatBytes(leftoversTotal)})</button>
+                        </div>
+                    </div>
+                    ${state.leftoversItems
+                        .map(
+                            (it) => `
+                            <div class="hw-subitem">
+                                <div style="min-width:0;">
+                                    <div class="junk-item-name">${escapeHtml(it.name)}</div>
+                                    <div class="junk-item-sub" title="${escapeHtml(it.path)}">${escapeHtml(it.reason)} · ${escapeHtml(it.path)}</div>
+                                </div>
+                                <span class="junk-item-size">${formatBytes(it.size)}</span>
+                            </div>
+                        `
+                        )
+                        .join('')}
+                </div>
+            `
+            : '';
 
     const rowsHtml =
         filtered.length === 0
@@ -1868,7 +2114,7 @@ function renderAppsMain() {
                 <div class="modal-card">
                     <h3>Desinstalar programa automáticamente</h3>
                     <p>
-                        <strong>${escapeHtml(state.appConfirmTarget.name)}</strong> se desinstalará en segundo plano de forma automática y la lista se actualizará al terminar.
+                        <strong>${escapeHtml(state.appConfirmTarget.name)}</strong> se desinstalará en segundo plano de forma automática y luego buscaremos carpetas residuales en AppData.
                     </p>
                     <div class="modal-actions">
                         <button id="btn-cancel-uninstall" class="btn btn-ghost">Cancelar</button>
@@ -1882,7 +2128,9 @@ function renderAppsMain() {
     return `
         <main class="main-content">
             <div class="junk-container">
+                ${subTabsHtml}
                 ${toastHtml}
+                ${leftoversBoxHtml}
                 <div class="junk-header">
                     <div>
                         <div class="junk-total-label">Desinstalador de programas</div>
@@ -2004,6 +2252,9 @@ function bindEvents() {
             render();
         });
     }
+
+    const toggleTopFilesBtn = document.getElementById('btn-toggle-topfiles');
+    if (toggleTopFilesBtn) toggleTopFilesBtn.addEventListener('click', toggleTopFilesMode);
 
     const toggleDirsBtn = document.getElementById('btn-toggle-dirs');
     if (toggleDirsBtn) {
@@ -2268,9 +2519,54 @@ function bindEvents() {
         });
     });
 
-    // Uninstaller (Programas) events
+    // Uninstaller & Startup (Programas) events
     const rescanAppsBtn = document.getElementById('btn-rescan-apps');
-    if (rescanAppsBtn) rescanAppsBtn.addEventListener('click', runAppsCheck);
+    if (rescanAppsBtn) {
+        rescanAppsBtn.addEventListener('click', () => {
+            if (state.appsSubTab === 'startup') runStartupCheck();
+            else runAppsCheck();
+        });
+    }
+
+    document.querySelectorAll('[data-apps-subtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const next = btn.dataset.appsSubtab;
+            if (next === state.appsSubTab) return;
+            state.appsSubTab = next;
+            if (next === 'startup' && !state.startupResult && !state.startupLoading) runStartupCheck();
+            else if (next === 'installed' && !state.appsResult && !state.appsLoading) runAppsCheck();
+            else render();
+        });
+    });
+
+    const retryStartupBtn = document.getElementById('btn-retry-startup');
+    if (retryStartupBtn) retryStartupBtn.addEventListener('click', runStartupCheck);
+
+    const dismissStartupToast = document.getElementById('btn-dismiss-startup-toast');
+    if (dismissStartupToast) {
+        dismissStartupToast.addEventListener('click', () => {
+            state.startupToast = '';
+            render();
+        });
+    }
+
+    document.querySelectorAll('.startup-toggle-cb').forEach((cb) => {
+        cb.addEventListener('change', () => {
+            handleToggleStartup(cb.dataset.stName, cb.dataset.stScope, cb.checked);
+        });
+    });
+
+    const cleanLeftoversBtn = document.getElementById('btn-clean-leftovers');
+    if (cleanLeftoversBtn) cleanLeftoversBtn.addEventListener('click', cleanLeftoversNow);
+
+    const dismissLeftoversBtn = document.getElementById('btn-dismiss-leftovers');
+    if (dismissLeftoversBtn) {
+        dismissLeftoversBtn.addEventListener('click', () => {
+            state.leftoversAppName = '';
+            state.leftoversItems = [];
+            render();
+        });
+    }
 
     const retryAppsBtn = document.getElementById('btn-retry-apps');
     if (retryAppsBtn) retryAppsBtn.addEventListener('click', runAppsCheck);

@@ -19,6 +19,9 @@ export namespace main {
 	export class BatteryInfo {
 	    present: boolean;
 	    chargePercent: number;
+	    healthPercent: number;
+	    designMWh: number;
+	    fullChargeMWh: number;
 	    status: string;
 	
 	    static createFrom(source: any = {}) {
@@ -29,6 +32,9 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.present = source["present"];
 	        this.chargePercent = source["chargePercent"];
+	        this.healthPercent = source["healthPercent"];
+	        this.designMWh = source["designMWh"];
+	        this.fullChargeMWh = source["fullChargeMWh"];
 	        this.status = source["status"];
 	    }
 	}
@@ -120,6 +126,9 @@ export namespace main {
 	    interfaceType: string;
 	    mediaType: string;
 	    healthStatus: string;
+	    tempC: number;
+	    wearPercent: number;
+	    powerOnHours: number;
 	    firmware: string;
 	    serial: string;
 	
@@ -134,6 +143,9 @@ export namespace main {
 	        this.interfaceType = source["interfaceType"];
 	        this.mediaType = source["mediaType"];
 	        this.healthStatus = source["healthStatus"];
+	        this.tempC = source["tempC"];
+	        this.wearPercent = source["wearPercent"];
+	        this.powerOnHours = source["powerOnHours"];
 	        this.firmware = source["firmware"];
 	        this.serial = source["serial"];
 	    }
@@ -532,6 +544,7 @@ export namespace main {
 	    adapterRam: number;
 	    resolution: string;
 	    refreshRate: number;
+	    tempC: number;
 	    driverVersion: string;
 	    driverDate: string;
 	    vendorUrl: string;
@@ -548,6 +561,7 @@ export namespace main {
 	        this.adapterRam = source["adapterRam"];
 	        this.resolution = source["resolution"];
 	        this.refreshRate = source["refreshRate"];
+	        this.tempC = source["tempC"];
 	        this.driverVersion = source["driverVersion"];
 	        this.driverDate = source["driverDate"];
 	        this.vendorUrl = source["vendorUrl"];
@@ -898,6 +912,62 @@ export namespace main {
 		}
 	}
 	
+	export class StartupItem {
+	    name: string;
+	    command: string;
+	    scope: string;
+	    enabled: boolean;
+	    icon: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StartupItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.command = source["command"];
+	        this.scope = source["scope"];
+	        this.enabled = source["enabled"];
+	        this.icon = source["icon"];
+	    }
+	}
+	export class StartupListResult {
+	    totalCount: number;
+	    enabledCount: number;
+	    elapsedMs: number;
+	    items: StartupItem[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StartupListResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalCount = source["totalCount"];
+	        this.enabledCount = source["enabledCount"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.items = this.convertValues(source["items"], StartupItem);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class SystemHardwareReport {
 	    computerName: string;
 	    systemVendor: string;
