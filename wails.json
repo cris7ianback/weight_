@@ -9,5 +9,12 @@
   "author": {
     "name": "Cristian Virago",
     "email": "cristian.viragor@gmail.com"
+  },
+  "info": {
+    "companyName": "Cristian Virago",
+    "productName": "Weight",
+    "productVersion": "1.2.0",
+    "copyright": "Copyright © 2026 Cristian Virago",
+    "comments": "Analizador de espacio en disco, limpieza segura y diagnóstico de sistema para Windows"
   }
 }

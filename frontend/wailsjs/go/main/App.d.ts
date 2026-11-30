@@ -4,13 +4,19 @@ import {main} from '../models';
 
 export function CancelScan():Promise<void>;
 
+export function CheckAppUpdate():Promise<main.AppUpdateInfo>;
+
 export function CheckDrivers():Promise<main.DriverScanResult>;
 
 export function CheckSoftware():Promise<main.SoftwareScanResult>;
 
+export function CheckSystemDiagnostics():Promise<main.SystemDiagnostics>;
+
 export function CheckWindowsDriverUpdates():Promise<main.DriverUpdateCheckResult>;
 
 export function CleanJunk(arg1:main.CleanRequest):Promise<main.CleanResult>;
+
+export function ConsumeInitialScanPath():Promise<string>;
 
 export function FindDuplicates(arg1:number):Promise<main.DuplicateScanResult>;
 
@@ -26,15 +32,27 @@ export function GetHardware():Promise<main.SystemHardwareReport>;
 
 export function GetIconsBatch(arg1:Array<main.IconRequest>):Promise<Record<string, string>>;
 
+export function GetImagePreview(arg1:string):Promise<string>;
+
 export function GetInstalledApps():Promise<main.InstalledAppsResult>;
 
 export function GetLargestFiles(arg1:number):Promise<Array<main.ItemView>>;
+
+export function GetListeningPorts():Promise<main.PortListResult>;
 
 export function GetOldLargeFiles(arg1:number,arg2:number,arg3:number):Promise<Array<main.ItemView>>;
 
 export function GetProcesses():Promise<main.ProcessListResult>;
 
+export function GetSavedSnapshots():Promise<Record<string, main.DiskSnapshot>>;
+
 export function GetStartupItems():Promise<main.StartupListResult>;
+
+export function GetSystemSpace():Promise<main.SystemSpaceReport>;
+
+export function InstallAppUpdate(arg1:string,arg2:string):Promise<main.UpgradeResult>;
+
+export function InstallDependency(arg1:string):Promise<main.UpgradeResult>;
 
 export function InstallDriversByIDs(arg1:Array<string>,arg2:string):Promise<main.UpgradeResult>;
 
@@ -44,7 +62,11 @@ export function InstallWindowsDriverUpdates():Promise<main.UpgradeResult>;
 
 export function KillProcess(arg1:number):Promise<main.UpgradeResult>;
 
+export function KillProcessGroup(arg1:string):Promise<main.UpgradeResult>;
+
 export function OpenInExplorer(arg1:string):Promise<void>;
+
+export function OpenStorageSettings():Promise<void>;
 
 export function OpenTerminalAt(arg1:string):Promise<void>;
 
@@ -52,13 +74,21 @@ export function OpenURL(arg1:string):Promise<void>;
 
 export function OpenWindowsDriverSettings():Promise<void>;
 
+export function RestartAsAdmin():Promise<main.UpgradeResult>;
+
 export function SaveReport(arg1:string,arg2:string):Promise<string>;
+
+export function ScanDevProjects(arg1:string):Promise<main.DevProjectsScanResult>;
 
 export function ScanJunk():Promise<main.JunkScanResult>;
 
 export function SelectFolder():Promise<string>;
 
+export function SetHibernation(arg1:boolean):Promise<main.UpgradeResult>;
+
 export function StartScan(arg1:string):Promise<void>;
+
+export function ToggleExplorerMenu(arg1:boolean):Promise<main.UpgradeResult>;
 
 export function ToggleStartupItem(arg1:string,arg2:string,arg3:boolean):Promise<main.UpgradeResult>;
 

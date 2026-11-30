@@ -28,16 +28,35 @@ jobs:
           node-version: '22'
 
       - name: Install NSIS (Windows Installer builder)
-        run: choco install nsis -y --no-progress
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if (Test-Path "C:\Program Files (x86)\NSIS") {
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          if (Test-Path "C:\Program Files\NSIS") {
+            "C:\Program Files\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
 
       - name: Build Weight Portable & Windows Installer (NSIS)
         run: wails build -nsis
 
       - name: Run Go unit tests
         run: go test -v ./...
+
+      - name: Generate SHA-256 Checksums
+        shell: pwsh
+        run: |
+          Set-Location build/bin
+          $lines = @()
+          Get-ChildItem -File *.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            $lines += "$h  $($_.Name)"
+          }
+          $lines | Out-File -FilePath SHA256SUMS.txt -Encoding utf8
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -48,18 +67,20 @@ jobs:
 
             Aplicación de escritorio minimalista para **Windows** construida con **Go + Wails**.
 
-            ### Qué incluye esta versión
-            - **Discos**: escaneo concurrente de discos y carpetas, **Top 100 archivos más pesados**, **Olvidados (+1 año)**, **Carpetas vacías**, menú contextual con clic derecho (*Abrir en Explorador, Copiar ruta, Abrir terminal aquí, Enviar a Papelera*) y exportación **CSV**.
-            - **Repetidos**: detector exacto de duplicados en 3 etapas (tamaño → hash parcial → SHA-256) con envío seguro a la Papelera.
-            - **Basura**: limpieza segura de temporales, Papelera, cachés de navegadores, cachés de desarrollo y **cachés de juegos/apps** (Steam, Epic Games, Spotify, NVIDIA/AMD Shaders, Telegram).
-            - **Programas**: desinstalador silencioso automático con iconos reales, **Deep Uninstall** (limpieza de residuos en AppData), **Gestor de inicio de Windows** y exportación **CSV**.
-            - **Actualizaciones**: actualización de software vía `winget` con detección de obsolescencia y actualización de drivers agrupada por hardware + herramientas oficiales de fabricantes.
-            - **Hardware y Procesos en vivo**: ficha detallada del equipo (CPU, caché, GPU/VRAM real/temperatura, módulos RAM, placa madre/BIOS, salud SMART de discos, salud de batería), exportación **TXT** y **monitor de procesos en vivo** (RAM/CPU con opción de finalizar procesos).
-            - **Tema Claro y Oscuro**: interruptor en la barra superior con preferencia guardada.
+            ### Novedades y funciones principales
+            - **Pantalla de Inicio renovada**: panel de control visual con telemetría en vivo (CPU, RAM, Programas), tarjetas interactivas de unidades, **auto-actualizador integrado** e interruptor para agregar *"Analizar espacio con Weight"* al clic derecho del Explorador de Windows.
+            - **Diagnóstico de Sistema y Librerías**: detecta automáticamente si falta `winget`, `Visual C++ Redistributable 2015–2022` o `.NET Runtime` y permite instalarlos en 1 clic.
+            - **Discos + Mapa Visual (Treemap)**: escaneo concurrente, **Treemap interactivo**, desglose por categorías de archivo, **comparador de crecimiento (Snapshots)** y actualización instantánea en memoria al eliminar elementos.
+            - **Basura + Proyectos Dev + Sistema Oculto**: limpieza de temporales/cachés, buscador de `node_modules`, `.venv`, `target` (Rust) y discos virtuales WSL2/Docker, más inspector de `hiberfil.sys` / `pagefile.sys` con opción segura para desactivar hibernación.
+            - **Repetidos Inteligentes**: detección exacta SHA-256 con filtros por categoría, reglas inteligentes (*conservar antiguo, reciente o limpiar Descargas*) y **vista previa de imágenes**.
+            - **Programas e Inicio**: desinstalación silenciosa con iconos reales, limpieza de residuos (*Deep Uninstall*) y gestor de arranque de Windows.
+            - **Hardware, Procesos Agrupados y Puertos Locales**: ficha completa del equipo, monitor con **% de CPU real por proceso y agrupación por app**, e **inspector de puertos locales** (`:3000`, `:5173`, `:8080`) con liberación en 1 clic.
 
             ### Descargas
-            - **`weight-amd64-installer.exe`**: Instalador oficial de Windows (crea acceso directo en el Menú Inicio).
+            - **`weight-amd64-installer.exe`**: Instalador oficial en español para Windows (crea acceso directo en el Menú Inicio).
             - **`weight.exe`**: Versión portable (no requiere instalación, abre con doble clic).
+            - **`SHA256SUMS.txt`**: Sumas de verificación SHA-256.
           files: |
             build/bin/weight.exe
-            build/bin/weight-amd64-installer.exe
+            build/bin/*installer.exe
+            build/bin/SHA256SUMS.txt

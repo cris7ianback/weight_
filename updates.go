@@ -233,11 +233,12 @@ func parseWingetUpgradeOutput(raw string) []SoftwareUpdate {
 func CheckSoftwareUpdates(ctx context.Context) (*SoftwareScanResult, error) {
 	start := time.Now()
 
-	if _, err := exec.LookPath("winget"); err != nil {
+	wgPath := resolveWingetPath()
+	if wgPath == "" {
 		return &SoftwareScanResult{
 			WingetAvailable: false,
 			ElapsedMs:       time.Since(start).Milliseconds(),
-			Error:           "winget no está instalado en este equipo.",
+			Error:           "Falta instalar winget (Windows Package Manager) en este equipo.",
 			Items:           []SoftwareUpdate{},
 		}, nil
 	}
@@ -245,7 +246,7 @@ func CheckSoftwareUpdates(ctx context.Context) (*SoftwareScanResult, error) {
 	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	cmd := hiddenCmd(runCtx, "winget", "upgrade", "--accept-source-agreements", "--disable-interactivity")
+	cmd := hiddenCmd(runCtx, wgPath, "upgrade", "--accept-source-agreements", "--disable-interactivity")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -274,10 +275,15 @@ func UpgradeSoftwareByID(ctx context.Context, id string) (*UpgradeResult, error)
 		return nil, errors.New("ID de paquete vacío")
 	}
 
+	wgPath := resolveWingetPath()
+	if wgPath == "" {
+		return &UpgradeResult{Success: false, Message: "winget no está instalado. Instálalo desde Inicio o Estado del sistema."}, nil
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	cmd := hiddenCmd(runCtx, "winget", "upgrade",
+	cmd := hiddenCmd(runCtx, wgPath, "upgrade",
 		"--id", id,
 		"--exact",
 		"--accept-package-agreements",
@@ -310,10 +316,15 @@ func UpgradeSoftwareByID(ctx context.Context, id string) (*UpgradeResult, error)
 
 // UpgradeAllSoftwarePackages upgrades all upgradable packages via winget.
 func UpgradeAllSoftwarePackages(ctx context.Context) (*UpgradeResult, error) {
+	wgPath := resolveWingetPath()
+	if wgPath == "" {
+		return &UpgradeResult{Success: false, Message: "winget no está instalado."}, nil
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
-	cmd := hiddenCmd(runCtx, "winget", "upgrade",
+	cmd := hiddenCmd(runCtx, wgPath, "upgrade",
 		"--all",
 		"--accept-package-agreements",
 		"--accept-source-agreements",
@@ -341,10 +352,15 @@ func InstallOfficialVendorTool(ctx context.Context, wingetID string) (*UpgradeRe
 		return nil, errors.New("paquete no disponible")
 	}
 
+	wgPath := resolveWingetPath()
+	if wgPath == "" {
+		return &UpgradeResult{Success: false, Message: "Falta instalar winget para descargar la herramienta automáticamente."}, nil
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 
-	cmd := hiddenCmd(runCtx, "winget", "install",
+	cmd := hiddenCmd(runCtx, wgPath, "install",
 		"--id", wingetID,
 		"--exact",
 		"--accept-package-agreements",

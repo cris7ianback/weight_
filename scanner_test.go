@@ -205,3 +205,92 @@ func TestNormalizeUninstallCommand(t *testing.T) {
 		t.Fatalf("unexpected formatted date: %s", formatInstallDate("20261129"))
 	}
 }
+
+
+func TestRemovePathsAndCategoryBreakdown(t *testing.T) {
+	tmp := t.TempDir()
+	mustWrite := func(rel string, size int) string {
+		t.Helper()
+		full := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", full, err)
+		}
+		if err := os.WriteFile(full, make([]byte, size), 0o644); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+		return full
+	}
+
+	vidPath := mustWrite(filepath.Join("media", "clip.mp4"), 6000)
+	mustWrite(filepath.Join("code", "main.go"), 2000)
+	subRemove := filepath.Join(tmp, "old_folder")
+	mustWrite(filepath.Join("old_folder", "archive.zip"), 4000)
+
+	res, err := ScanDirectory(context.Background(), tmp, nil)
+	if err != nil {
+		t.Fatalf("ScanDirectory failed: %v", err)
+	}
+	if res.Root.TotalSize != 12000 {
+		t.Fatalf("expected 12000 bytes, got %d", res.Root.TotalSize)
+	}
+
+	cats := res.GetCategoryBreakdown(tmp)
+	if len(cats) != 3 || cats[0].ID != "videos" || cats[0].Size != 6000 {
+		t.Fatalf("unexpected category breakdown: %+v", cats)
+	}
+
+	// Remove one file and one entire folder in memory
+	res.RemovePaths([]string{vidPath, subRemove})
+	if res.Root.TotalSize != 2000 || res.Root.FileCount != 1 {
+		t.Fatalf("expected remaining 2000 bytes & 1 file after RemovePaths, got %d bytes & %d files", res.Root.TotalSize, res.Root.FileCount)
+	}
+}
+
+func TestSemanticVersionAndDiagnostics(t *testing.T) {
+	if !isNewerSemanticVersion("1.2.0", "v1.2.1") {
+		t.Fatal("expected v1.2.1 > 1.2.0")
+	}
+	if !isNewerSemanticVersion("1.2.0", "v2.0.0") {
+		t.Fatal("expected v2.0.0 > 1.2.0")
+	}
+	if isNewerSemanticVersion("1.2.0", "v1.2.0") {
+		t.Fatal("expected v1.2.0 == 1.2.0 (not newer)")
+	}
+	if isNewerSemanticVersion("1.2.0", "v1.1.9") {
+		t.Fatal("expected v1.1.9 < 1.2.0")
+	}
+
+	diag, err := CheckSystemDependencies(context.Background())
+	if err != nil || diag == nil || len(diag.Items) < 4 {
+		t.Fatalf("unexpected diagnostics result: %+v, err=%v", diag, err)
+	}
+}
+
+func TestScanDevProjectsAndPorts(t *testing.T) {
+	tmp := t.TempDir()
+	projDir := filepath.Join(tmp, "my-web-app")
+	nmDir := filepath.Join(projDir, "node_modules", "pkg")
+	if err := os.MkdirAll(nmDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "package.json"), []byte(`{"name":"demo"}`), 0o644); err != nil {
+		t.Fatalf("write pkg.json: %v", err)
+	}
+	// Write 3 MB inside node_modules so it exceeds the 2 MB threshold
+	if err := os.WriteFile(filepath.Join(nmDir, "bundle.js"), make([]byte, 3*1024*1024), 0o644); err != nil {
+		t.Fatalf("write bundle: %v", err)
+	}
+
+	devRes, err := ScanDevProjects(context.Background(), tmp)
+	if err != nil {
+		t.Fatalf("ScanDevProjects failed: %v", err)
+	}
+	if devRes.TotalItems != 1 || devRes.Items[0].ProjectName != "my-web-app" {
+		t.Fatalf("unexpected dev scan result: %+v", devRes)
+	}
+
+	portsRes, err := GetListeningPorts(context.Background())
+	if err != nil || portsRes == nil {
+		t.Fatalf("GetListeningPorts failed: %v", err)
+	}
+}

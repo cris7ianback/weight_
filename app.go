@@ -13,7 +13,8 @@ import (
 
 // App struct exposes methods bound to the Wails frontend.
 type App struct {
-	ctx context.Context
+	ctx             context.Context
+	initialScanPath string
 
 	mu         sync.Mutex
 	scanCancel context.CancelFunc
@@ -22,18 +23,40 @@ type App struct {
 }
 
 // NewApp creates a new App application struct.
-func NewApp() *App {
-	return &App{}
+func NewApp(initialPath ...string) *App {
+	initPath := ""
+	if len(initialPath) > 0 {
+		initPath = initialPath[0]
+	}
+	return &App{
+		initialScanPath: initPath,
+	}
 }
 
 // startup is called when the app starts.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	// Warm initial CPU delta sample so first live process query already has baseline
+	_ = sampleSystemCPUPercent()
+}
+
+// ConsumeInitialScanPath returns the CLI folder argument (e.g. from Windows Explorer context menu) once.
+func (a *App) ConsumeInitialScanPath() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.initialScanPath
+	a.initialScanPath = ""
+	return p
 }
 
 // GetDrives returns all available local/removable/network drives on Windows.
 func (a *App) GetDrives() ([]DriveInfo, error) {
 	return listWindowsDrives()
+}
+
+// GetSavedSnapshots returns lightweight metadata of previously scanned roots for growth indicators.
+func (a *App) GetSavedSnapshots() map[string]DiskSnapshot {
+	return GetSavedSnapshotsSummary()
 }
 
 // SelectFolder opens a native folder chooser dialog and returns the selected path.
@@ -63,6 +86,10 @@ func (a *App) StartScan(rootPath string) error {
 		result, err := ScanDirectory(scanCtx, rootPath, func(p ScanProgress) {
 			runtime.EventsEmit(a.ctx, "scan:progress", p)
 		})
+
+		if err == nil && result != nil {
+			result.PrevSnapshot = RecordAndCompareSnapshot(result)
+		}
 
 		a.mu.Lock()
 		a.scanning = false
@@ -131,6 +158,26 @@ func (a *App) CleanJunk(req CleanRequest) (*CleanResult, error) {
 	return CleanJunkItems(req), nil
 }
 
+// ScanDevProjects searches common workspace roots (or customRoot) for heavy regenerable build/dependency folders.
+func (a *App) ScanDevProjects(customRoot string) (*DevProjectsScanResult, error) {
+	return ScanDevProjects(a.ctx, customRoot)
+}
+
+// GetSystemSpace inspects hidden Windows OS files (hiberfil.sys, pagefile.sys, Windows.old, etc.).
+func (a *App) GetSystemSpace() (*SystemSpaceReport, error) {
+	return GetSystemSpaceReport(a.ctx)
+}
+
+// SetHibernation enables or disables Windows Hibernation (hiberfil.sys) safely via UAC.
+func (a *App) SetHibernation(enable bool) (*UpgradeResult, error) {
+	return SetHibernationEnabled(a.ctx, enable)
+}
+
+// OpenStorageSettings opens Windows Storage Sense / Temporary files settings.
+func (a *App) OpenStorageSettings() error {
+	return exec.Command("cmd", "/c", "start", "ms-settings:storagesense").Start()
+}
+
 // FindDuplicates detects byte-identical files in the most recently scanned drive or folder.
 func (a *App) FindDuplicates(minSizeBytes int64) (*DuplicateScanResult, error) {
 	a.mu.Lock()
@@ -144,12 +191,53 @@ func (a *App) FindDuplicates(minSizeBytes int64) (*DuplicateScanResult, error) {
 	return FindDuplicatesInResult(a.ctx, res, minSizeBytes)
 }
 
-// TrashFiles safely moves the selected files to the Windows Recycle Bin.
+// GetImagePreview returns a base64 data URI for previewing an image file (up to 12 MB).
+func (a *App) GetImagePreview(path string) (string, error) {
+	return GetImagePreviewDataURI(path)
+}
+
+// TrashFiles safely moves the selected files or folders to the Windows Recycle Bin
+// and immediately updates the in-memory scan tree so weights refresh without re-scanning.
 func (a *App) TrashFiles(paths []string) (*CleanResult, error) {
-	return CleanJunkItems(CleanRequest{
-		Paths:            paths,
-		SendToRecycleBin: true,
-	}), nil
+	res := MoveItemsToRecycleBin(a.ctx, paths)
+	if res.DeletedItems > 0 {
+		a.mu.Lock()
+		if a.lastResult != nil {
+			a.lastResult.RemovePaths(paths)
+		}
+		a.mu.Unlock()
+	}
+	return res, nil
+}
+
+// CheckSystemDiagnostics inspects winget, WebView2, VC++ Redistributable, .NET, Admin mode, and Explorer menu.
+func (a *App) CheckSystemDiagnostics() (*SystemDiagnostics, error) {
+	return CheckSystemDependencies(a.ctx)
+}
+
+// InstallDependency automatically installs or repairs a missing system dependency (winget, vcredist, webview2, dotnet).
+func (a *App) InstallDependency(depID string) (*UpgradeResult, error) {
+	return InstallSystemDependency(a.ctx, depID)
+}
+
+// ToggleExplorerMenu adds or removes "Analizar espacio con Weight" in Windows Explorer folder right-click menu.
+func (a *App) ToggleExplorerMenu(enable bool) (*UpgradeResult, error) {
+	return SetExplorerContextMenu(enable)
+}
+
+// RestartAsAdmin relaunches Weight requesting Administrator elevation via Windows UAC.
+func (a *App) RestartAsAdmin() (*UpgradeResult, error) {
+	return RelaunchAsAdmin()
+}
+
+// CheckAppUpdate checks GitHub Releases for a newer version of Weight.
+func (a *App) CheckAppUpdate() (*AppUpdateInfo, error) {
+	return CheckAppUpdate(a.ctx)
+}
+
+// InstallAppUpdate downloads and launches the latest Weight installer (or opens the release page).
+func (a *App) InstallAppUpdate(installerURL, releaseURL string) (*UpgradeResult, error) {
+	return InstallAppUpdate(a.ctx, installerURL, releaseURL)
 }
 
 // CheckSoftware lists outdated and very obsolete installed software via winget.
@@ -309,7 +397,7 @@ func (a *App) SaveReport(defaultName, content string) (string, error) {
 	return dest, nil
 }
 
-// GetProcesses returns live top running processes and CPU/RAM usage.
+// GetProcesses returns live top running processes, grouped apps, and CPU/RAM usage.
 func (a *App) GetProcesses() (*ProcessListResult, error) {
 	return GetLiveProcesses(a.ctx)
 }
@@ -317,4 +405,14 @@ func (a *App) GetProcesses() (*ProcessListResult, error) {
 // KillProcess terminates a running process by PID.
 func (a *App) KillProcess(pid int) (*UpgradeResult, error) {
 	return KillProcessByPID(a.ctx, pid)
+}
+
+// KillProcessGroup terminates all running processes belonging to a given app name.
+func (a *App) KillProcessGroup(appName string) (*UpgradeResult, error) {
+	return KillProcessByName(a.ctx, appName)
+}
+
+// GetListeningPorts returns all local TCP/TCP6 listening ports mapped to their process.
+func (a *App) GetListeningPorts() (*PortListResult, error) {
+	return GetListeningPorts(a.ctx)
 }

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +35,8 @@ type DuplicateGroup struct {
 	Size        int64           `json:"size"`
 	WastedBytes int64           `json:"wastedBytes"`
 	Count       int             `json:"count"`
+	Category    string          `json:"category"` // "images" | "videos" | "docs" | "archives" | "audio" | "code" | "apps" | "other"
+	IsImage     bool            `json:"isImage"`
 	Files       []DuplicateFile `json:"files"`
 }
 
@@ -289,11 +293,17 @@ func FindDuplicatesInResult(ctx context.Context, scan *ScanResult, minSize int64
 			id = id[:12]
 		}
 
+		cat := classifyFileCategory(list[0].name)
+		extLower := strings.ToLower(filepath.Ext(list[0].name))
+		isPreviewableImg := sz <= 12*1024*1024 && (extLower == ".png" || extLower == ".jpg" || extLower == ".jpeg" || extLower == ".webp" || extLower == ".gif" || extLower == ".bmp")
+
 		groups = append(groups, DuplicateGroup{
 			ID:          id,
 			Size:        sz,
 			WastedBytes: wasted,
 			Count:       len(list),
+			Category:    cat,
+			IsImage:     isPreviewableImg,
 			Files:       files,
 		})
 	}
@@ -313,4 +323,33 @@ func FindDuplicatesInResult(ctx context.Context, scan *ScanResult, minSize int64
 		ElapsedMs:           time.Since(start).Milliseconds(),
 		Groups:              groups,
 	}, nil
+}
+
+// GetImagePreviewDataURI returns a base64 data URI for previewing duplicate image files safely.
+func GetImagePreviewDataURI(path string) (string, error) {
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() || st.Size() <= 0 || st.Size() > 12*1024*1024 {
+		return "", os.ErrInvalid
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	mime := ""
+	switch ext {
+	case ".png":
+		mime = "image/png"
+	case ".jpg", ".jpeg":
+		mime = "image/jpeg"
+	case ".webp":
+		mime = "image/webp"
+	case ".gif":
+		mime = "image/gif"
+	case ".bmp":
+		mime = "image/bmp"
+	default:
+		return "", os.ErrInvalid
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw), nil
 }

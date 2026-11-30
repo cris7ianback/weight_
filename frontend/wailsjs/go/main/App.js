@@ -6,6 +6,10 @@ export function CancelScan() {
   return window['go']['main']['App']['CancelScan']();
 }
 
+export function CheckAppUpdate() {
+  return window['go']['main']['App']['CheckAppUpdate']();
+}
+
 export function CheckDrivers() {
   return window['go']['main']['App']['CheckDrivers']();
 }
@@ -14,12 +18,20 @@ export function CheckSoftware() {
   return window['go']['main']['App']['CheckSoftware']();
 }
 
+export function CheckSystemDiagnostics() {
+  return window['go']['main']['App']['CheckSystemDiagnostics']();
+}
+
 export function CheckWindowsDriverUpdates() {
   return window['go']['main']['App']['CheckWindowsDriverUpdates']();
 }
 
 export function CleanJunk(arg1) {
   return window['go']['main']['App']['CleanJunk'](arg1);
+}
+
+export function ConsumeInitialScanPath() {
+  return window['go']['main']['App']['ConsumeInitialScanPath']();
 }
 
 export function FindDuplicates(arg1) {
@@ -50,12 +62,20 @@ export function GetIconsBatch(arg1) {
   return window['go']['main']['App']['GetIconsBatch'](arg1);
 }
 
+export function GetImagePreview(arg1) {
+  return window['go']['main']['App']['GetImagePreview'](arg1);
+}
+
 export function GetInstalledApps() {
   return window['go']['main']['App']['GetInstalledApps']();
 }
 
 export function GetLargestFiles(arg1) {
   return window['go']['main']['App']['GetLargestFiles'](arg1);
+}
+
+export function GetListeningPorts() {
+  return window['go']['main']['App']['GetListeningPorts']();
 }
 
 export function GetOldLargeFiles(arg1, arg2, arg3) {
@@ -66,8 +86,24 @@ export function GetProcesses() {
   return window['go']['main']['App']['GetProcesses']();
 }
 
+export function GetSavedSnapshots() {
+  return window['go']['main']['App']['GetSavedSnapshots']();
+}
+
 export function GetStartupItems() {
   return window['go']['main']['App']['GetStartupItems']();
+}
+
+export function GetSystemSpace() {
+  return window['go']['main']['App']['GetSystemSpace']();
+}
+
+export function InstallAppUpdate(arg1, arg2) {
+  return window['go']['main']['App']['InstallAppUpdate'](arg1, arg2);
+}
+
+export function InstallDependency(arg1) {
+  return window['go']['main']['App']['InstallDependency'](arg1);
 }
 
 export function InstallDriversByIDs(arg1, arg2) {
@@ -86,8 +122,16 @@ export function KillProcess(arg1) {
   return window['go']['main']['App']['KillProcess'](arg1);
 }
 
+export function KillProcessGroup(arg1) {
+  return window['go']['main']['App']['KillProcessGroup'](arg1);
+}
+
 export function OpenInExplorer(arg1) {
   return window['go']['main']['App']['OpenInExplorer'](arg1);
+}
+
+export function OpenStorageSettings() {
+  return window['go']['main']['App']['OpenStorageSettings']();
 }
 
 export function OpenTerminalAt(arg1) {
@@ -102,8 +146,16 @@ export function OpenWindowsDriverSettings() {
   return window['go']['main']['App']['OpenWindowsDriverSettings']();
 }
 
+export function RestartAsAdmin() {
+  return window['go']['main']['App']['RestartAsAdmin']();
+}
+
 export function SaveReport(arg1, arg2) {
   return window['go']['main']['App']['SaveReport'](arg1, arg2);
+}
+
+export function ScanDevProjects(arg1) {
+  return window['go']['main']['App']['ScanDevProjects'](arg1);
 }
 
 export function ScanJunk() {
@@ -114,8 +166,16 @@ export function SelectFolder() {
   return window['go']['main']['App']['SelectFolder']();
 }
 
+export function SetHibernation(arg1) {
+  return window['go']['main']['App']['SetHibernation'](arg1);
+}
+
 export function StartScan(arg1) {
   return window['go']['main']['App']['StartScan'](arg1);
+}
+
+export function ToggleExplorerMenu(arg1) {
+  return window['go']['main']['App']['ToggleExplorerMenu'](arg1);
 }
 
 export function ToggleStartupItem(arg1, arg2, arg3) {

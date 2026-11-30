@@ -538,3 +538,38 @@ func CleanJunkItems(req CleanRequest) *CleanResult {
 
 	return res
 }
+
+// MoveItemsToRecycleBin moves selected files OR entire folders (such as empty dirs, leftovers, or node_modules) to the Windows Recycle Bin.
+func MoveItemsToRecycleBin(ctx context.Context, paths []string) *CleanResult {
+	res := &CleanResult{}
+	for _, raw := range paths {
+		clean := filepath.Clean(strings.TrimSpace(raw))
+		if clean == "" || clean == "." || strings.HasPrefix(clean, "recycle://") {
+			continue
+		}
+		// Never allow trashing a drive root like C:\
+		if len(clean) <= 3 && strings.Contains(clean, ":") {
+			res.SkippedItems++
+			continue
+		}
+		info, err := os.Stat(clean)
+		if err != nil {
+			res.SkippedItems++
+			continue
+		}
+		var sz int64
+		if info.IsDir() {
+			sz, _ = measureDirStats(ctx, clean)
+		} else {
+			sz = info.Size()
+		}
+		if err := moveToRecycleBin(clean); err != nil {
+			res.SkippedItems++
+			res.Errors = append(res.Errors, filepath.Base(clean)+": "+err.Error())
+		} else {
+			res.FreedBytes += sz
+			res.DeletedItems++
+		}
+	}
+	return res
+}

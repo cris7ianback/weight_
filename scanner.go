@@ -50,6 +50,16 @@ type Breadcrumb struct {
 	Path string `json:"path"`
 }
 
+// CategoryStat represents file-type usage within a folder or drive.
+type CategoryStat struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Color     string  `json:"color"`
+	Size      int64   `json:"size"`
+	FileCount int64   `json:"fileCount"`
+	Percent   float64 `json:"percent"`
+}
+
 // ItemView is a single row (folder or file) returned to the UI.
 type ItemView struct {
 	Name            string  `json:"name"`
@@ -61,31 +71,37 @@ type ItemView struct {
 	PercentOfParent float64 `json:"percentOfParent"`
 	PercentOfRoot   float64 `json:"percentOfRoot"`
 	ModTime         int64   `json:"modTime"`
+	DeltaBytes      int64   `json:"deltaBytes"`
+	HasDelta        bool    `json:"hasDelta"`
 }
 
 // FolderView is the view payload for the currently inspected directory.
 type FolderView struct {
-	Path          string       `json:"path"`
-	Name          string       `json:"name"`
-	ParentPath    string       `json:"parentPath"`
-	RootPath      string       `json:"rootPath"`
-	Breadcrumbs   []Breadcrumb `json:"breadcrumbs"`
-	TotalSize     int64        `json:"totalSize"`
-	RootTotalSize int64        `json:"rootTotalSize"`
-	FileCount     int64        `json:"fileCount"`
-	DirCount      int64        `json:"dirCount"`
-	ErrorCount    int64        `json:"errorCount"`
-	ElapsedMs     int64        `json:"elapsedMs"`
-	Cancelled     bool         `json:"cancelled"`
-	Items         []ItemView   `json:"items"`
+	Path           string         `json:"path"`
+	Name           string         `json:"name"`
+	ParentPath     string         `json:"parentPath"`
+	RootPath       string         `json:"rootPath"`
+	Breadcrumbs    []Breadcrumb   `json:"breadcrumbs"`
+	TotalSize      int64          `json:"totalSize"`
+	RootTotalSize  int64          `json:"rootTotalSize"`
+	FileCount      int64          `json:"fileCount"`
+	DirCount       int64          `json:"dirCount"`
+	ErrorCount     int64          `json:"errorCount"`
+	ElapsedMs      int64          `json:"elapsedMs"`
+	Cancelled      bool           `json:"cancelled"`
+	PrevScanAt     int64          `json:"prevScanAt"`
+	RootDeltaBytes int64          `json:"rootDeltaBytes"`
+	Categories     []CategoryStat `json:"categories"`
+	Items          []ItemView     `json:"items"`
 }
 
 // ScanResult holds the completed tree and an O(1) lookup index by normalized path.
 type ScanResult struct {
-	Root      *DirNode
-	Index     map[string]*DirNode
-	ElapsedMs int64
-	Cancelled bool
+	Root         *DirNode
+	Index        map[string]*DirNode
+	ElapsedMs    int64
+	Cancelled    bool
+	PrevSnapshot *DiskSnapshot
 }
 
 func normalizePath(p string) string {
@@ -360,6 +376,14 @@ func (r *ScanResult) BuildFolderView(path string) *FolderView {
 	}
 
 	for _, sub := range node.Subdirs {
+		var delta int64
+		hasDelta := false
+		if r.PrevSnapshot != nil && r.PrevSnapshot.FolderSizes != nil {
+			if oldSz, exists := r.PrevSnapshot.FolderSizes[normalizePath(sub.Path)]; exists {
+				delta = sub.TotalSize - oldSz
+				hasDelta = delta != 0
+			}
+		}
 		items = append(items, ItemView{
 			Name:            sub.Name,
 			Path:            sub.Path,
@@ -370,6 +394,8 @@ func (r *ScanResult) BuildFolderView(path string) *FolderView {
 			PercentOfParent: calcPct(sub.TotalSize, parentSize),
 			PercentOfRoot:   calcPct(sub.TotalSize, rootSize),
 			ModTime:         sub.ModTime,
+			DeltaBytes:      delta,
+			HasDelta:        hasDelta,
 		})
 	}
 
@@ -398,20 +424,214 @@ func (r *ScanResult) BuildFolderView(path string) *FolderView {
 		return items[i].Size > items[j].Size
 	})
 
+	var prevAt int64
+	var rootDelta int64
+	if r.PrevSnapshot != nil {
+		prevAt = r.PrevSnapshot.Timestamp
+		rootDelta = rootSize - r.PrevSnapshot.TotalSize
+	}
+
 	return &FolderView{
-		Path:          node.Path,
-		Name:          node.Name,
-		ParentPath:    parentPath,
-		RootPath:      r.Root.Path,
-		Breadcrumbs:   breadcrumbs,
-		TotalSize:     node.TotalSize,
-		RootTotalSize: rootSize,
-		FileCount:     node.FileCount,
-		DirCount:      node.DirCount,
-		ErrorCount:    node.ErrorCount,
-		ElapsedMs:     r.ElapsedMs,
-		Cancelled:     r.Cancelled,
-		Items:         items,
+		Path:           node.Path,
+		Name:           node.Name,
+		ParentPath:     parentPath,
+		RootPath:       r.Root.Path,
+		Breadcrumbs:    breadcrumbs,
+		TotalSize:      node.TotalSize,
+		RootTotalSize:  rootSize,
+		FileCount:      node.FileCount,
+		DirCount:       node.DirCount,
+		ErrorCount:     node.ErrorCount,
+		ElapsedMs:      r.ElapsedMs,
+		Cancelled:      r.Cancelled,
+		PrevScanAt:     prevAt,
+		RootDeltaBytes: rootDelta,
+		Categories:     r.GetCategoryBreakdown(node.Path),
+		Items:          items,
+	}
+}
+
+func classifyFileCategory(fileName string) string {
+	ext := strings.ToLower(filepath.Ext(fileName))
+	switch ext {
+	case ".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".flv", ".m4v", ".m2ts", ".mts":
+		return "videos"
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg", ".heic", ".raw", ".cr2", ".nef", ".psd", ".ai", ".tif", ".tiff", ".ico":
+		return "images"
+	case ".iso", ".vhdx", ".vhd", ".vmdk", ".vdi", ".pak", ".vpk", ".wad", ".rom", ".nsp", ".xci":
+		return "games_vms"
+	case ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".tgz", ".zst", ".cab":
+		return "archives"
+	case ".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".wma", ".opus":
+		return "audio"
+	case ".go", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py", ".rs", ".c", ".cpp", ".h", ".hpp", ".cs", ".java", ".kt", ".json", ".yaml", ".yml", ".toml", ".xml", ".html", ".css", ".scss", ".sql", ".sh", ".ps1":
+		return "code"
+	case ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".epub", ".rtf":
+		return "docs"
+	case ".exe", ".msi", ".msix", ".dll", ".sys", ".pdb", ".so", ".lib":
+		return "apps"
+	default:
+		return "other"
+	}
+}
+
+// GetCategoryBreakdown computes file-type distribution inside the given directory subtree in memory.
+func (r *ScanResult) GetCategoryBreakdown(path string) []CategoryStat {
+	if r == nil || r.Root == nil {
+		return nil
+	}
+	node, ok := r.Index[normalizePath(path)]
+	if !ok {
+		node = r.Root
+	}
+	if node.TotalSize <= 0 {
+		return nil
+	}
+
+	defs := []struct {
+		id    string
+		name  string
+		color string
+	}{
+		{"videos", "Videos", "#3b82f6"},
+		{"games_vms", "ISOs, VMs y Juegos", "#8b5cf6"},
+		{"apps", "Apps y Binarios", "#ec4899"},
+		{"archives", "Comprimidos", "#f59e0b"},
+		{"images", "Imágenes y Diseño", "#10b981"},
+		{"code", "Código y Datos", "#06b6d4"},
+		{"docs", "Documentos", "#eab308"},
+		{"audio", "Audio", "#f97316"},
+		{"other", "Otros", "#71717a"},
+	}
+
+	sizes := make(map[string]int64, len(defs))
+	counts := make(map[string]int64, len(defs))
+
+	var walk func(n *DirNode)
+	walk = func(n *DirNode) {
+		for _, f := range n.Files {
+			cat := classifyFileCategory(f.Name)
+			sizes[cat] += f.Size
+			counts[cat]++
+		}
+		for _, sub := range n.Subdirs {
+			walk(sub)
+		}
+	}
+	walk(node)
+
+	var out []CategoryStat
+	for _, d := range defs {
+		sz := sizes[d.id]
+		if sz <= 0 {
+			continue
+		}
+		out = append(out, CategoryStat{
+			ID:        d.id,
+			Name:      d.name,
+			Color:     d.color,
+			Size:      sz,
+			FileCount: counts[d.id],
+			Percent:   (float64(sz) / float64(node.TotalSize)) * 100,
+		})
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Size > out[j].Size
+	})
+	return out
+}
+
+// RemovePaths updates the in-memory ScanResult tree immediately after files or folders are deleted/trashed.
+func (r *ScanResult) RemovePaths(paths []string) {
+	if r == nil || r.Root == nil || len(paths) == 0 {
+		return
+	}
+
+	var dropSubtreeFromIndex func(n *DirNode)
+	dropSubtreeFromIndex = func(n *DirNode) {
+		delete(r.Index, normalizePath(n.Path))
+		for _, sub := range n.Subdirs {
+			dropSubtreeFromIndex(sub)
+		}
+	}
+
+	for _, rawPath := range paths {
+		if rawPath == "" {
+			continue
+		}
+		norm := normalizePath(rawPath)
+
+		// Case 1: Deleting a scanned directory
+		if dirNode, ok := r.Index[norm]; ok && dirNode != r.Root && dirNode.Parent != nil {
+			parent := dirNode.Parent
+			removedSize := dirNode.TotalSize
+			removedFiles := dirNode.FileCount
+			removedDirs := 1 + dirNode.DirCount
+
+			filtered := parent.Subdirs[:0]
+			for _, s := range parent.Subdirs {
+				if s != dirNode {
+					filtered = append(filtered, s)
+				}
+			}
+			parent.Subdirs = filtered
+			dropSubtreeFromIndex(dirNode)
+
+			for anc := parent; anc != nil; anc = anc.Parent {
+				anc.TotalSize -= removedSize
+				if anc.TotalSize < 0 {
+					anc.TotalSize = 0
+				}
+				anc.FileCount -= removedFiles
+				if anc.FileCount < 0 {
+					anc.FileCount = 0
+				}
+				anc.DirCount -= removedDirs
+				if anc.DirCount < 0 {
+					anc.DirCount = 0
+				}
+				if anc.Parent != nil {
+					sort.Slice(anc.Parent.Subdirs, func(i, j int) bool {
+						return anc.Parent.Subdirs[i].TotalSize > anc.Parent.Subdirs[j].TotalSize
+					})
+				}
+			}
+			continue
+		}
+
+		// Case 2: Deleting an individual file inside a scanned directory
+		parentNorm := normalizePath(filepath.Dir(rawPath))
+		fileNameLower := strings.ToLower(filepath.Base(rawPath))
+		if parentNode, ok := r.Index[parentNorm]; ok {
+			idxFound := -1
+			var removedSize int64
+			for i, f := range parentNode.Files {
+				if strings.ToLower(f.Name) == fileNameLower {
+					idxFound = i
+					removedSize = f.Size
+					break
+				}
+			}
+			if idxFound >= 0 {
+				parentNode.Files = append(parentNode.Files[:idxFound], parentNode.Files[idxFound+1:]...)
+				for anc := parentNode; anc != nil; anc = anc.Parent {
+					anc.TotalSize -= removedSize
+					if anc.TotalSize < 0 {
+						anc.TotalSize = 0
+					}
+					anc.FileCount--
+					if anc.FileCount < 0 {
+						anc.FileCount = 0
+					}
+					if anc.Parent != nil {
+						sort.Slice(anc.Parent.Subdirs, func(i, j int) bool {
+							return anc.Parent.Subdirs[i].TotalSize > anc.Parent.Subdirs[j].TotalSize
+						})
+					}
+				}
+			}
+		}
 	}
 }
 

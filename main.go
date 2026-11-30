@@ -2,6 +2,9 @@ package main
 
 import (
 	"embed"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -11,16 +14,28 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-func main() {
-	// Create an instance of the app structure
-	app := NewApp()
+func resolveInitialScanArg() string {
+	for _, arg := range os.Args[1:] {
+		trimmed := strings.Trim(strings.TrimSpace(arg), `"`)
+		if trimmed == "" || strings.HasPrefix(trimmed, "-") {
+			continue
+		}
+		clean := filepath.Clean(trimmed)
+		if st, err := os.Stat(clean); err == nil && st.IsDir() {
+			return clean
+		}
+	}
+	return ""
+}
 
-	// Create application with options
+func main() {
+	app := NewApp(resolveInitialScanArg())
+
 	err := wails.Run(&options.App{
-		Title:     "Weight — Analizador de Espacio en Disco",
-		Width:     1160,
-		Height:    760,
-		MinWidth:  860,
+		Title:     "Weight — Espacio, Limpieza y Sistema",
+		Width:     1200,
+		Height:    780,
+		MinWidth:  880,
 		MinHeight: 560,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
