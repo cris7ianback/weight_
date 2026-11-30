@@ -27,14 +27,17 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install NSIS (Windows Installer builder)
+        run: choco install nsis -y --no-progress
+
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
 
       - name: Run Go unit tests
         run: go test -v ./...
 
-      - name: Build Weight (windows/amd64)
-        run: wails build
+      - name: Build Weight Portable & Windows Installer (NSIS)
+        run: wails build -nsis
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -45,15 +48,18 @@ jobs:
 
             Aplicación de escritorio minimalista para **Windows** construida con **Go + Wails**.
 
-            ### Novedades de esta versión
-            - **Discos**: escaneo concurrente de unidades y carpetas, barras de peso relativo, navegación instantánea y **Top 100 archivos más pesados**.
-            - **Repetidos**: detector exacto de archivos duplicados en 3 etapas (tamaño → hash parcial → SHA-256) con envío seguro a la Papelera.
-            - **Basura**: análisis y limpieza segura de temporales, Papelera, cachés de navegadores, cachés de desarrollo y residuos en Descargas.
-            - **Programas**: desinstalador silencioso automático con iconos reales, limpieza de residuos (*Deep Uninstall*) y **Gestor de inicio de Windows**.
+            ### Qué incluye esta versión
+            - **Discos**: escaneo concurrente de discos y carpetas, **Top 100 archivos más pesados**, **Olvidados (+1 año)**, **Carpetas vacías**, menú contextual con clic derecho (*Abrir en Explorador, Copiar ruta, Abrir terminal aquí, Enviar a Papelera*) y exportación **CSV**.
+            - **Repetidos**: detector exacto de duplicados en 3 etapas (tamaño → hash parcial → SHA-256) con envío seguro a la Papelera.
+            - **Basura**: limpieza segura de temporales, Papelera, cachés de navegadores, cachés de desarrollo y **cachés de juegos/apps** (Steam, Epic Games, Spotify, NVIDIA/AMD Shaders, Telegram).
+            - **Programas**: desinstalador silencioso automático con iconos reales, **Deep Uninstall** (limpieza de residuos en AppData), **Gestor de inicio de Windows** y exportación **CSV**.
             - **Actualizaciones**: actualización de software vía `winget` con detección de obsolescencia y actualización de drivers agrupada por hardware + herramientas oficiales de fabricantes.
-            - **Hardware**: ficha detallada del equipo (CPU, caché, GPU/VRAM real/temperatura, módulos RAM, placa madre/BIOS, salud SMART de discos, batería, red y audio).
+            - **Hardware y Procesos en vivo**: ficha detallada del equipo (CPU, caché, GPU/VRAM real/temperatura, módulos RAM, placa madre/BIOS, salud SMART de discos, salud de batería), exportación **TXT** y **monitor de procesos en vivo** (RAM/CPU con opción de finalizar procesos).
+            - **Tema Claro y Oscuro**: interruptor en la barra superior con preferencia guardada.
 
-            ### Cómo usar
-            Descarga **`weight.exe`** abajo y ábrelo directamente con doble clic (no requiere instalación).
+            ### Descargas
+            - **`weight-amd64-installer.exe`**: Instalador oficial de Windows (crea acceso directo en el Menú Inicio).
+            - **`weight.exe`**: Versión portable (no requiere instalación, abre con doble clic).
           files: |
             build/bin/weight.exe
+            build/bin/weight-amd64-installer.exe

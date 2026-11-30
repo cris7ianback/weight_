@@ -6,7 +6,9 @@ Aplicación de escritorio minimalista y liviana para **Windows** construida con 
 
 ## Descarga rápida
 
-No requiere instalación: descarga el ejecutable portable **`weight.exe`** desde la sección de [**Releases**](https://github.com/cris7ianback/weight_/releases/latest) y ábrelo con doble clic.
+Descarga desde [**Releases**](https://github.com/cris7ianback/weight_/releases/latest):
+- **`weight-amd64-installer.exe`** — Instalador oficial de Windows (crea acceso directo en el Menú Inicio).
+- **`weight.exe`** — Versión portable (no requiere instalación, abre con doble clic).
 
 ---
 

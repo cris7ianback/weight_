@@ -22,8 +22,14 @@ import {
     UninstallApp,
     FindLeftovers,
     GetLargestFiles,
+    GetOldLargeFiles,
+    GetEmptyDirs,
     GetStartupItems,
     ToggleStartupItem,
+    OpenTerminalAt,
+    SaveReport,
+    GetProcesses,
+    KillProcess,
 } from '../wailsjs/go/main/App';
 import { EventsOn } from '../wailsjs/runtime/runtime';
 
@@ -31,7 +37,8 @@ const PAGE_SIZE = 250;
 const DUP_PAGE_SIZE = 60;
 
 const state = {
-    activeTab: 'disks', // 'disks' | 'duplicates' | 'junk'
+    theme: localStorage.getItem('weight-theme') || 'dark',
+    activeTab: 'disks', // 'disks' | 'duplicates' | 'junk' | 'apps' | 'updates' | 'hardware'
 
     // Disk explorer
     drives: [],
@@ -42,9 +49,13 @@ const state = {
     error: '',
     searchQuery: '',
     onlyFolders: false,
-    showTopFiles: false,
+    diskMode: 'browse', // 'browse' | 'top100' | 'old' | 'empty'
     topFiles: null,
+    oldFiles: null,
+    emptyDirs: null,
     visibleLimit: PAGE_SIZE,
+    contextMenu: null, // { x, y, path, name, isDir }
+    diskToast: '',
 
     // Duplicates
     dupScanning: false,
@@ -83,11 +94,19 @@ const state = {
     drvToast: '',
     installingVendorId: '',
 
-    // Hardware
+    // Hardware & Live Processes
+    hwSubTab: 'specs', // 'specs' | 'processes'
     hwLoading: false,
     hwResult: null,
     hwError: '',
     hwCopied: false,
+
+    procLoading: false,
+    procResult: null,
+    procError: '',
+    procAutoRefresh: false,
+    procToast: '',
+    procQuery: '',
 
     // Uninstaller & Startup (Programas)
     appsSubTab: 'installed', // 'installed' | 'startup'
@@ -151,7 +170,32 @@ const icons = {
     up: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
     external: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
     chevron: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
+    sun: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`,
+    moon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
 };
+
+function applyTheme() {
+    if (state.theme === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+    } else {
+        document.documentElement.removeAttribute('data-theme');
+    }
+    localStorage.setItem('weight-theme', state.theme);
+}
+applyTheme();
+
+let procTimer = null;
+function syncProcTimer() {
+    if (procTimer) {
+        clearInterval(procTimer);
+        procTimer = null;
+    }
+    if (state.activeTab === 'hardware' && state.hwSubTab === 'processes' && state.procAutoRefresh) {
+        procTimer = setInterval(() => {
+            if (!state.procLoading) runProcessesCheck(true);
+        }, 3000);
+    }
+}
 
 // ---------------- Disk Explorer Actions ----------------
 
@@ -184,8 +228,12 @@ async function beginScan(path) {
         elapsedMs: 0,
     };
     state.searchQuery = '';
-    state.showTopFiles = false;
+    state.diskMode = 'browse';
     state.topFiles = null;
+    state.oldFiles = null;
+    state.emptyDirs = null;
+    state.contextMenu = null;
+    state.diskToast = '';
     state.visibleLimit = PAGE_SIZE;
     render();
 
@@ -668,18 +716,178 @@ async function handleToggleStartup(name, scope, enabled) {
     }
 }
 
-async function toggleTopFilesMode() {
+async function setDiskMode(mode) {
     if (!state.view) return;
-    state.showTopFiles = !state.showTopFiles;
-    if (state.showTopFiles && !state.topFiles) {
-        try {
-            state.topFiles = (await GetLargestFiles(100)) || [];
-        } catch (err) {
-            console.error(err);
-            state.topFiles = [];
-        }
+    state.diskMode = state.diskMode === mode ? 'browse' : mode;
+    state.contextMenu = null;
+    if (state.diskMode === 'top100' && !state.topFiles) {
+        state.topFiles = (await GetLargestFiles(100).catch(() => [])) || [];
+    } else if (state.diskMode === 'old' && !state.oldFiles) {
+        state.oldFiles = (await GetOldLargeFiles(100, 5 * 1024 * 1024, 365).catch(() => [])) || [];
+    } else if (state.diskMode === 'empty' && !state.emptyDirs) {
+        state.emptyDirs = (await GetEmptyDirs(200).catch(() => [])) || [];
     }
     render();
+}
+
+function csvCell(val) {
+    const s = String(val ?? '');
+    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+        return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+}
+
+async function exportDiskCSV() {
+    const items = getActiveDiskItems();
+    if (!items.length) return;
+    const rows = ['Nombre,Tipo,Tamaño (Bytes),Tamaño,Ruta'];
+    for (const it of items) {
+        rows.push([
+            csvCell(it.name),
+            it.isDir ? 'Carpeta' : 'Archivo',
+            it.size,
+            csvCell(formatBytes(it.size)),
+            csvCell(it.path),
+        ].join(','));
+    }
+    const saved = await SaveReport('weight_discos.csv', rows.join('\r\n')).catch(() => '');
+    if (saved) {
+        state.diskToast = `Reporte exportado en ${saved}`;
+        render();
+    }
+}
+
+async function exportAppsCSV() {
+    const items = getFilteredApps();
+    if (!items.length) return;
+    const rows = ['Programa,Fabricante,Versión,Tamaño,Fecha,Ubicación'];
+    for (const a of items) {
+        rows.push([
+            csvCell(a.name),
+            csvCell(a.publisher),
+            csvCell(a.version),
+            csvCell(a.sizeBytes > 0 ? formatBytes(a.sizeBytes) : ''),
+            csvCell(a.installDate),
+            csvCell(a.installLocation),
+        ].join(','));
+    }
+    const saved = await SaveReport('weight_programas.csv', rows.join('\r\n')).catch(() => '');
+    if (saved) {
+        state.appsToast = `Lista exportada en ${saved}`;
+        render();
+    }
+}
+
+async function exportHardwareTXT() {
+    const h = state.hwResult;
+    if (!h) return;
+    const lines = [
+        `=== REPORTE DE HARDWARE — WEIGHT ===`,
+        `Equipo: ${h.systemVendor} ${h.systemModel} (${h.computerName})`,
+        `Serial: ${h.systemSerial || '—'}`,
+        `SO: ${h.osName} (Build ${h.osBuild || h.osVersion}, ${h.osArch})`,
+        `Encendido: ${h.uptimeLabel || '—'}`,
+        h.battery?.present ? `Batería: ${h.battery.chargePercent}% (${h.battery.status})${h.battery.healthPercent > 0 ? ` · Salud ${h.battery.healthPercent}%` : ''}` : '',
+        ``,
+        `CPU: ${h.cpu?.name}`,
+        `Núcleos/Hilos: ${h.cpu?.cores} / ${h.cpu?.threads} · Socket ${h.cpu?.socket || '—'}`,
+        ``,
+        `RAM Total: ${formatBytes(h.totalRam)} (${formatBytes(h.usedRam)} usados / ${formatBytes(h.freeRam)} libres)`,
+        ...(h.ramSticks || []).map((r, i) => `  - Módulo ${i + 1}: ${formatBytes(r.capacity)} ${r.memType || ''} ${r.speedMHz || ''} MHz (${r.manufacturer || ''})`),
+        ``,
+        `GPU:`,
+        ...(h.gpus || []).map((g) => `  - ${g.name} | VRAM: ${formatBytes(g.adapterRam)} | Driver: ${g.driverVersion} (${g.driverDate})${g.tempC > 0 ? ` | ${g.tempC}°C` : ''}`),
+        ``,
+        `Placa madre: ${h.motherboard?.manufacturer} ${h.motherboard?.product} | BIOS: ${h.motherboard?.biosVersion} (${h.motherboard?.biosDate})`,
+        ``,
+        `Almacenamiento:`,
+        ...(h.disks || []).map((d) => `  - ${d.model} | ${formatBytes(d.size)} | ${d.interfaceType} ${d.mediaType} | Salud: ${d.healthStatus || '—'}${d.tempC > 0 ? ` | ${d.tempC}°C` : ''}`),
+        ``,
+        `Red:`,
+        ...(h.network || []).map((n) => `  - ${n.name} (${n.status}) | IP: ${n.ipv4 || '—'} | MAC: ${n.macAddress || '—'}`),
+    ].filter((l) => l !== undefined);
+
+    const saved = await SaveReport('weight_hardware.txt', lines.join('\r\n')).catch(() => '');
+    if (saved) {
+        state.hwCopied = true;
+        render();
+        setTimeout(() => {
+            state.hwCopied = false;
+            render();
+        }, 2000);
+    }
+}
+
+async function runProcessesCheck(silent = false) {
+    if (!silent) {
+        state.procLoading = true;
+        state.procError = '';
+        render();
+    }
+    try {
+        state.procResult = await GetProcesses();
+    } catch (err) {
+        state.procError = String(err);
+    } finally {
+        state.procLoading = false;
+        render();
+    }
+}
+
+async function handleKillProcess(pid, name) {
+    state.procToast = '';
+    try {
+        const res = await KillProcess(pid);
+        state.procToast = `${name}: ${res.message}`;
+        if (res.success) await runProcessesCheck(true);
+    } catch (err) {
+        state.procToast = `Error cerrando ${name}: ${err}`;
+    }
+    render();
+}
+
+async function trashSingleItem(path, name) {
+    state.contextMenu = null;
+    try {
+        const res = await TrashFiles([path]);
+        state.diskToast = `"${name}" enviado a la Papelera (${formatBytes(res.freedBytes)}).`;
+        // Remove locally from cached lists so UI updates immediately
+        if (state.topFiles) state.topFiles = state.topFiles.filter((x) => x.path !== path);
+        if (state.oldFiles) state.oldFiles = state.oldFiles.filter((x) => x.path !== path);
+        if (state.emptyDirs) state.emptyDirs = state.emptyDirs.filter((x) => x.path !== path);
+        if (state.view && state.view.items) state.view.items = state.view.items.filter((x) => x.path !== path);
+    } catch (err) {
+        state.diskToast = `Error moviendo a Papelera: ${err}`;
+    }
+    render();
+}
+
+async function trashAllEmptyDirs() {
+    if (!state.emptyDirs || !state.emptyDirs.length) return;
+    const paths = state.emptyDirs.map((d) => d.path);
+    try {
+        const res = await TrashFiles(paths);
+        state.diskToast = `${res.deletedItems} carpetas vacías enviadas a la Papelera.`;
+        state.emptyDirs = [];
+    } catch (err) {
+        state.diskToast = `Error limpiando carpetas vacías: ${err}`;
+    }
+    render();
+}
+
+function getActiveDiskItems() {
+    const q = state.searchQuery.trim().toLowerCase();
+    if (state.diskMode === 'top100') {
+        return (state.topFiles || []).filter((it) => !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q));
+    }
+    if (state.diskMode === 'old') {
+        return (state.oldFiles || []).filter((it) => !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q));
+    }
+    if (state.diskMode === 'empty') {
+        return (state.emptyDirs || []).filter((it) => !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q));
+    }
+    return getFilteredItems();
 }
 
 function getFilteredApps() {
@@ -761,6 +969,9 @@ function renderTopbar() {
                 </div>
                 <div class="topbar-actions">
                     ${rightActions}
+                    <button id="btn-toggle-theme" class="btn btn-ghost" title="${state.theme === 'light' ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'}">
+                        ${state.theme === 'light' ? icons.moon : icons.sun}
+                    </button>
                 </div>
             </div>
             ${
@@ -815,12 +1026,19 @@ function renderNavBar() {
                     <strong>${formatBytes(v.totalSize)}</strong>
                 </span>
                 <input id="search-input" class="search-input" type="text" placeholder="Filtrar..." value="${escapeHtml(state.searchQuery)}" />
-                <button id="btn-toggle-topfiles" class="filter-pill ${state.showTopFiles ? 'active' : ''}" title="Ver los 100 archivos más pesados de todo el disco">
-                    Top 100 archivos
+                <button class="filter-pill ${state.diskMode === 'top100' ? 'active' : ''}" data-disk-mode="top100" title="Los 100 archivos más pesados del disco">
+                    Top 100
                 </button>
-                <button id="btn-toggle-dirs" class="filter-pill ${state.onlyFolders && !state.showTopFiles ? 'active' : ''}" ${state.showTopFiles ? 'disabled' : ''} title="Mostrar solo carpetas">
+                <button class="filter-pill ${state.diskMode === 'old' ? 'active' : ''}" data-disk-mode="old" title="Archivos >5 MB sin modificar hace más de 1 año">
+                    Olvidados
+                </button>
+                <button class="filter-pill ${state.diskMode === 'empty' ? 'active' : ''}" data-disk-mode="empty" title="Carpetas vacías encontradas">
+                    Vacías
+                </button>
+                <button id="btn-toggle-dirs" class="filter-pill ${state.onlyFolders && state.diskMode === 'browse' ? 'active' : ''}" ${state.diskMode !== 'browse' ? 'disabled' : ''} title="Mostrar solo carpetas">
                     Solo carpetas
                 </button>
+                <button id="btn-export-disk" class="btn btn-ghost" title="Exportar tabla a CSV">CSV</button>
             </div>
         </div>
     `;
@@ -853,18 +1071,43 @@ function renderDisksMain() {
         `;
     }
 
-    const filtered = state.showTopFiles
-        ? (state.topFiles || []).filter((it) => {
-              const q = state.searchQuery.trim().toLowerCase();
-              return !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q);
-          })
-        : getFilteredItems();
+    const filtered = getActiveDiskItems();
+    const diskToastHtml = state.diskToast
+        ? `
+            <div style="padding: 10px 24px 0;">
+                <div class="junk-toast">
+                    <span>${escapeHtml(state.diskToast)}</span>
+                    <button id="btn-dismiss-disk-toast" class="btn btn-ghost">✕</button>
+                </div>
+            </div>
+        `
+        : '';
+
+    const emptyActionBar =
+        state.diskMode === 'empty' && filtered.length > 0
+            ? `
+                <div style="padding: 10px 24px; border-bottom: 1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                    <span style="font-size:12px; color: var(--text-secondary);">${filtered.length} carpetas vacías encontradas</span>
+                    <button id="btn-trash-empty-dirs" class="btn btn-danger">Enviar todas a Papelera</button>
+                </div>
+            `
+            : '';
+
     if (filtered.length === 0) {
+        const emptyMsg =
+            state.diskMode === 'old'
+                ? 'No se encontraron archivos pesados (+5 MB) con más de 1 año sin modificarse.'
+                : state.diskMode === 'empty'
+                  ? 'No se encontraron carpetas vacías.'
+                  : state.searchQuery
+                    ? 'Ningún elemento coincide con tu búsqueda.'
+                    : 'Esta carpeta está vacía.';
         return `
             <main class="main-content">
+                ${diskToastHtml}
                 <div class="empty-state">
                     <h2>Sin resultados</h2>
-                    <p>${state.searchQuery ? 'Ningún elemento coincide con tu búsqueda.' : 'Esta carpeta está vacía.'}</p>
+                    <p>${emptyMsg}</p>
                 </div>
             </main>
         `;
@@ -872,6 +1115,7 @@ function renderDisksMain() {
 
     const visibleItems = filtered.slice(0, state.visibleLimit);
     const hasMore = filtered.length > state.visibleLimit;
+    const isSpecialMode = state.diskMode !== 'browse';
 
     const rowsHtml = visibleItems
         .map((item) => {
@@ -880,16 +1124,18 @@ function renderDisksMain() {
             const titleMeta = item.isDir
                 ? `${item.name} — ${formatNumber(item.fileCount)} archivos, ${formatNumber(item.dirCount)} carpetas`
                 : item.path;
-            const parentDir = state.showTopFiles ? item.path.slice(0, item.path.lastIndexOf('\\')) : '';
+            const parentDir = isSpecialMode ? item.path.slice(0, item.path.lastIndexOf('\\')) : '';
+            const modDate = state.diskMode === 'old' && item.modTime ? ` · ${new Date(item.modTime * 1000).toISOString().slice(0, 10)}` : '';
+            const canDrill = item.isDir && state.diskMode === 'browse';
 
             return `
-                <tr class="item-row ${item.isDir ? 'is-dir' : ''}" data-path="${escapeHtml(item.path)}" data-isdir="${item.isDir ? '1' : '0'}">
+                <tr class="item-row ${canDrill ? 'is-dir' : ''}" data-path="${escapeHtml(item.path)}" data-name="${escapeHtml(item.name)}" data-isdir="${item.isDir ? '1' : '0'}">
                     <td>
                         <div class="item-name-cell">
                             <span class="item-icon ${item.isDir ? 'dir' : 'file'}">${item.isDir ? icons.folder : icons.file}</span>
                             <div style="min-width:0; display:flex; flex-direction:column;">
                                 <span class="item-name-text" title="${escapeHtml(titleMeta)}">${escapeHtml(item.name)}</span>
-                                ${parentDir ? `<span class="top-file-path" title="${escapeHtml(parentDir)}">${escapeHtml(parentDir)}</span>` : ''}
+                                ${parentDir ? `<span class="top-file-path" title="${escapeHtml(parentDir)}">${escapeHtml(parentDir)}${modDate}</span>` : ''}
                             </div>
                         </div>
                     </td>
@@ -922,8 +1168,22 @@ function renderDisksMain() {
         `
         : '';
 
+    const ctxMenuHtml = state.contextMenu
+        ? `
+            <div class="context-menu" id="disk-context-menu" style="left: ${Math.min(state.contextMenu.x, window.innerWidth - 210)}px; top: ${Math.min(state.contextMenu.y, window.innerHeight - 170)}px;">
+                <button class="context-item" data-ctx-act="explorer">Abrir en el Explorador</button>
+                <button class="context-item" data-ctx-act="copy">Copiar ruta</button>
+                <button class="context-item" data-ctx-act="terminal">Abrir terminal aquí</button>
+                <div class="context-sep"></div>
+                <button class="context-item danger" data-ctx-act="trash">Enviar a la Papelera</button>
+            </div>
+        `
+        : '';
+
     return `
         <main class="main-content">
+            ${diskToastHtml}
+            ${emptyActionBar}
             <table class="items-table">
                 <thead>
                     <tr>
@@ -938,6 +1198,7 @@ function renderDisksMain() {
                 </tbody>
             </table>
             ${loadMoreHtml}
+            ${ctxMenuHtml}
         </main>
     `;
 }
@@ -1658,13 +1919,109 @@ function renderUpdatesMain() {
 }
 
 function renderHardwareMain() {
+    const hwSubTabsHtml = `
+        <div class="subtabs-row">
+            <div class="subtabs">
+                <button class="filter-pill ${state.hwSubTab === 'specs' ? 'active' : ''}" data-hw-subtab="specs">Especificaciones</button>
+                <button class="filter-pill ${state.hwSubTab === 'processes' ? 'active' : ''}" data-hw-subtab="processes">Procesos en vivo</button>
+            </div>
+            ${
+                state.hwSubTab === 'processes'
+                    ? `
+                        <div class="subtabs">
+                            <input id="proc-search-input" class="search-input" type="text" placeholder="Filtrar proceso..." value="${escapeHtml(state.procQuery)}" />
+                            <button id="btn-toggle-proc-auto" class="filter-pill ${state.procAutoRefresh ? 'active' : ''}">Auto (3s)</button>
+                        </div>
+                    `
+                    : ''
+            }
+        </div>
+    `;
+
+    // ---- LIVE PROCESSES SUBTAB ----
+    if (state.hwSubTab === 'processes') {
+        if (state.procLoading && !state.procResult) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${hwSubTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <div class="spinner" style="width: 22px; height: 22px;"></div>
+                            <h2>Leyendo procesos en vivo...</h2>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+        if (state.procError) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${hwSubTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <h2>No se pudieron leer los procesos</h2>
+                            <p>${escapeHtml(state.procError)}</p>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+        const pr = state.procResult;
+        const ramPct = pr && pr.totalRamBytes > 0 ? Math.round((pr.usedRamBytes / pr.totalRamBytes) * 100) : 0;
+        const q = state.procQuery.trim().toLowerCase();
+        const procs = (pr?.items || []).filter((p) => !q || p.name.toLowerCase().includes(q));
+        const pToast = state.procToast
+            ? `<div class="junk-toast"><span>${escapeHtml(state.procToast)}</span><button id="btn-dismiss-proc-toast" class="btn btn-ghost">✕</button></div>`
+            : '';
+
+        const pRows = procs
+            .map(
+                (p) => `
+                <div class="update-row">
+                    <div class="update-left">
+                        <div class="junk-cat-title-row">
+                            <span class="junk-cat-title">${escapeHtml(p.name)}</span>
+                            <span class="safety-tag">PID ${p.pid}</span>
+                        </div>
+                        <span class="junk-cat-desc" title="${escapeHtml(p.path || '')}">${escapeHtml(p.path || 'Proceso de Windows')} · CPU ${p.cpuSeconds}s</span>
+                    </div>
+                    <div class="update-right">
+                        <span class="junk-item-size">${formatBytes(p.memoryBytes)}</span>
+                        <button class="btn btn-danger btn-kill-proc" data-pid="${p.pid}" data-proc-name="${escapeHtml(p.name)}">Finalizar</button>
+                    </div>
+                </div>
+            `
+            )
+            .join('');
+
+        return `
+            <main class="main-content">
+                <div class="junk-container">
+                    ${hwSubTabsHtml}
+                    ${pToast}
+                    <div class="junk-header">
+                        <div>
+                            <div class="junk-total-label">Consumo en tiempo real · ${pr?.totalProcesses || 0} procesos</div>
+                            <div class="junk-total-value">CPU ${pr?.cpuPercent || 0}% · RAM ${ramPct}%</div>
+                            <div class="junk-total-sub">${formatBytes(pr?.usedRamBytes || 0)} de ${formatBytes(pr?.totalRamBytes || 0)} en uso</div>
+                        </div>
+                    </div>
+                    <div class="junk-list">${pRows}</div>
+                </div>
+            </main>
+        `;
+    }
+
     if (state.hwLoading) {
         return `
             <main class="main-content">
-                <div class="empty-state">
-                    <div class="spinner" style="width: 22px; height: 22px;"></div>
-                    <h2>Leyendo hardware en detalle...</h2>
-                    <p>Consultando CPU, caché, GPU, VRAM real, módulos RAM, placa madre, BIOS, discos, red y audio.</p>
+                <div class="junk-container">
+                    ${hwSubTabsHtml}
+                    <div class="empty-state" style="height: 50vh;">
+                        <div class="spinner" style="width: 22px; height: 22px;"></div>
+                        <h2>Leyendo hardware en detalle...</h2>
+                        <p>Consultando CPU, caché, GPU, VRAM real, módulos RAM, placa madre, BIOS, discos, red y audio.</p>
+                    </div>
                 </div>
             </main>
         `;
@@ -1803,6 +2160,7 @@ function renderHardwareMain() {
     return `
         <main class="main-content">
             <div class="junk-container">
+                ${hwSubTabsHtml}
                 <div class="junk-header">
                     <div>
                         <div class="junk-total-label">Mi equipo · ${escapeHtml(h.computerName)}${h.systemSerial ? ` · S/N ${escapeHtml(h.systemSerial)}` : ''}</div>
@@ -1817,6 +2175,7 @@ function renderHardwareMain() {
                     </div>
                     <div class="junk-actions">
                         ${linkBtn(h.systemUrl, 'Soporte oficial')}
+                        <button id="btn-export-hw" class="btn btn-ghost">Exportar TXT</button>
                         <button id="btn-copy-hw" class="btn">${state.hwCopied ? 'Copiado ✓' : 'Copiar resumen'}</button>
                     </div>
                 </div>
@@ -2143,6 +2502,7 @@ function renderAppsMain() {
                             <button class="filter-pill ${state.appsSort === 'size' ? 'active' : ''}" data-apps-sort="size">Por peso</button>
                             <button class="filter-pill ${state.appsSort === 'name' ? 'active' : ''}" data-apps-sort="name">A–Z</button>
                             <button class="filter-pill ${state.appsSort === 'date' ? 'active' : ''}" data-apps-sort="date">Recientes</button>
+                            <button id="btn-export-apps" class="btn btn-ghost" title="Exportar lista de programas a CSV">CSV</button>
                         </div>
                     </div>
                 </div>
@@ -2156,7 +2516,10 @@ function renderAppsMain() {
 function render() {
     const app = document.querySelector('#app');
     const activeEl = document.activeElement;
-    const activeInputId = activeEl && (activeEl.id === 'search-input' || activeEl.id === 'apps-search-input') ? activeEl.id : '';
+    const activeInputId =
+        activeEl && (activeEl.id === 'search-input' || activeEl.id === 'apps-search-input' || activeEl.id === 'proc-search-input')
+            ? activeEl.id
+            : '';
     const selStart = activeInputId ? activeEl.selectionStart : 0;
     const selEnd = activeInputId ? activeEl.selectionEnd : 0;
 
@@ -2196,6 +2559,8 @@ function bindEvents() {
             const next = btn.dataset.tab;
             if (next === state.activeTab) return;
             state.activeTab = next;
+            state.contextMenu = null;
+            syncProcTimer();
             if (next === 'junk' && !state.junkResult && !state.junkScanning) {
                 runJunkScan();
             } else if (next === 'apps' && !state.appsResult && !state.appsLoading) {
@@ -2210,13 +2575,28 @@ function bindEvents() {
                 } else {
                     render();
                 }
-            } else if (next === 'hardware' && !state.hwResult && !state.hwLoading) {
-                runHardwareCheck();
+            } else if (next === 'hardware') {
+                if (state.hwSubTab === 'processes' && !state.procResult && !state.procLoading) {
+                    runProcessesCheck();
+                } else if (state.hwSubTab === 'specs' && !state.hwResult && !state.hwLoading) {
+                    runHardwareCheck();
+                } else {
+                    render();
+                }
             } else {
                 render();
             }
         });
     });
+
+    const themeBtn = document.getElementById('btn-toggle-theme');
+    if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+            state.theme = state.theme === 'light' ? 'dark' : 'light';
+            applyTheme();
+            render();
+        });
+    }
 
     document.querySelectorAll('.drive-pill').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2253,8 +2633,62 @@ function bindEvents() {
         });
     }
 
-    const toggleTopFilesBtn = document.getElementById('btn-toggle-topfiles');
-    if (toggleTopFilesBtn) toggleTopFilesBtn.addEventListener('click', toggleTopFilesMode);
+    document.querySelectorAll('[data-disk-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => setDiskMode(btn.dataset.diskMode));
+    });
+
+    const exportDiskBtn = document.getElementById('btn-export-disk');
+    if (exportDiskBtn) exportDiskBtn.addEventListener('click', exportDiskCSV);
+
+    const dismissDiskToast = document.getElementById('btn-dismiss-disk-toast');
+    if (dismissDiskToast) {
+        dismissDiskToast.addEventListener('click', () => {
+            state.diskToast = '';
+            render();
+        });
+    }
+
+    const trashEmptyBtn = document.getElementById('btn-trash-empty-dirs');
+    if (trashEmptyBtn) trashEmptyBtn.addEventListener('click', trashAllEmptyDirs);
+
+    // Right-click context menu on any disk table row
+    document.querySelectorAll('.item-row').forEach((row) => {
+        row.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            state.contextMenu = {
+                x: e.clientX,
+                y: e.clientY,
+                path: row.dataset.path,
+                name: row.dataset.name || row.dataset.path,
+                isDir: row.dataset.isdir === '1',
+            };
+            render();
+        });
+    });
+
+    document.querySelectorAll('[data-ctx-act]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const ctx = state.contextMenu;
+            if (!ctx) return;
+            const act = btn.dataset.ctxAct;
+            state.contextMenu = null;
+            if (act === 'explorer') {
+                OpenInExplorer(ctx.path).catch((err) => console.error(err));
+                render();
+            } else if (act === 'copy') {
+                navigator.clipboard.writeText(ctx.path).then(() => {
+                    state.diskToast = `Ruta copiada: ${ctx.path}`;
+                    render();
+                });
+            } else if (act === 'terminal') {
+                OpenTerminalAt(ctx.path).catch((err) => console.error(err));
+                render();
+            } else if (act === 'trash') {
+                trashSingleItem(ctx.path, ctx.name);
+            }
+        });
+    });
 
     const toggleDirsBtn = document.getElementById('btn-toggle-dirs');
     if (toggleDirsBtn) {
@@ -2501,15 +2935,69 @@ function bindEvents() {
         });
     }
 
-    // Hardware events
+    // Hardware & Processes events
     const rescanHwBtn = document.getElementById('btn-rescan-hw');
-    if (rescanHwBtn) rescanHwBtn.addEventListener('click', runHardwareCheck);
+    if (rescanHwBtn) {
+        rescanHwBtn.addEventListener('click', () => {
+            if (state.hwSubTab === 'processes') runProcessesCheck();
+            else runHardwareCheck();
+        });
+    }
+
+    document.querySelectorAll('[data-hw-subtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const next = btn.dataset.hwSubtab;
+            if (next === state.hwSubTab) return;
+            state.hwSubTab = next;
+            syncProcTimer();
+            if (next === 'processes' && !state.procResult && !state.procLoading) runProcessesCheck();
+            else if (next === 'specs' && !state.hwResult && !state.hwLoading) runHardwareCheck();
+            else render();
+        });
+    });
+
+    const procSearch = document.getElementById('proc-search-input');
+    if (procSearch) {
+        procSearch.addEventListener('input', (e) => {
+            state.procQuery = e.target.value;
+            render();
+        });
+    }
+
+    const toggleProcAuto = document.getElementById('btn-toggle-proc-auto');
+    if (toggleProcAuto) {
+        toggleProcAuto.addEventListener('click', () => {
+            state.procAutoRefresh = !state.procAutoRefresh;
+            syncProcTimer();
+            render();
+        });
+    }
+
+    const dismissProcToast = document.getElementById('btn-dismiss-proc-toast');
+    if (dismissProcToast) {
+        dismissProcToast.addEventListener('click', () => {
+            state.procToast = '';
+            render();
+        });
+    }
+
+    document.querySelectorAll('.btn-kill-proc').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            handleKillProcess(Number(btn.dataset.pid), btn.dataset.procName);
+        });
+    });
 
     const retryHwBtn = document.getElementById('btn-retry-hw');
     if (retryHwBtn) retryHwBtn.addEventListener('click', runHardwareCheck);
 
+    const exportHwBtn = document.getElementById('btn-export-hw');
+    if (exportHwBtn) exportHwBtn.addEventListener('click', exportHardwareTXT);
+
     const copyHwBtn = document.getElementById('btn-copy-hw');
     if (copyHwBtn) copyHwBtn.addEventListener('click', copyHardwareSummary);
+
+    const exportAppsBtn = document.getElementById('btn-export-apps');
+    if (exportAppsBtn) exportAppsBtn.addEventListener('click', exportAppsCSV);
 
     // Official manufacturer external URL buttons
     document.querySelectorAll('[data-url]').forEach((btn) => {
@@ -2615,7 +3103,20 @@ function bindEvents() {
     if (confirmUninstall) confirmUninstall.addEventListener('click', executeUninstallApp);
 }
 
+// Close context menu when clicking outside
+window.addEventListener('click', (e) => {
+    if (state.contextMenu && !e.target.closest('#disk-context-menu')) {
+        state.contextMenu = null;
+        render();
+    }
+});
+
 window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.contextMenu) {
+        state.contextMenu = null;
+        render();
+        return;
+    }
     if (state.activeTab !== 'disks') return;
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;

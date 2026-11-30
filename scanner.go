@@ -483,3 +483,108 @@ func (r *ScanResult) GetLargestFiles(limit int) []ItemView {
 	}
 	return res
 }
+
+// GetOldLargeFiles returns large files (>= minBytes) not modified in at least olderThanDays days.
+func (r *ScanResult) GetOldLargeFiles(limit int, minBytes int64, olderThanDays int) []ItemView {
+	if limit <= 0 {
+		limit = 100
+	}
+	if minBytes <= 0 {
+		minBytes = 5 * 1024 * 1024 // 5 MB default
+	}
+	if olderThanDays <= 0 {
+		olderThanDays = 365
+	}
+	cutoff := time.Now().AddDate(0, 0, -olderThanDays).Unix()
+	rootSize := r.Root.TotalSize
+
+	type fileRef struct {
+		name    string
+		dir     string
+		size    int64
+		modTime int64
+	}
+
+	var old []fileRef
+	var collect func(n *DirNode)
+	collect = func(n *DirNode) {
+		for _, f := range n.Files {
+			if f.Size >= minBytes && f.ModTime > 0 && f.ModTime <= cutoff {
+				old = append(old, fileRef{
+					name:    f.Name,
+					dir:     n.Path,
+					size:    f.Size,
+					modTime: f.ModTime,
+				})
+			}
+		}
+		for _, sub := range n.Subdirs {
+			collect(sub)
+		}
+	}
+	collect(r.Root)
+
+	sort.Slice(old, func(i, j int) bool {
+		return old[i].size > old[j].size
+	})
+	if len(old) > limit {
+		old = old[:limit]
+	}
+
+	maxSz := int64(0)
+	if len(old) > 0 {
+		maxSz = old[0].size
+	}
+
+	res := make([]ItemView, 0, len(old))
+	for _, f := range old {
+		pctRoot := 0.0
+		if rootSize > 0 {
+			pctRoot = (float64(f.size) / float64(rootSize)) * 100
+		}
+		pctRel := 0.0
+		if maxSz > 0 {
+			pctRel = (float64(f.size) / float64(maxSz)) * 100
+		}
+		res = append(res, ItemView{
+			Name:            f.name,
+			Path:            filepath.Join(f.dir, f.name),
+			Size:            f.size,
+			IsDir:           false,
+			FileCount:       1,
+			PercentOfParent: pctRel,
+			PercentOfRoot:   pctRoot,
+			ModTime:         f.modTime,
+		})
+	}
+	return res
+}
+
+// GetEmptyDirs returns empty directories (0 files and 0 total size) across the scanned tree.
+func (r *ScanResult) GetEmptyDirs(limit int) []ItemView {
+	if limit <= 0 {
+		limit = 200
+	}
+	var empty []ItemView
+	var collect func(n *DirNode)
+	collect = func(n *DirNode) {
+		if len(empty) >= limit {
+			return
+		}
+		if n != r.Root && n.FileCount == 0 && n.DirCount == 0 && n.ErrorCount == 0 {
+			empty = append(empty, ItemView{
+				Name:    n.Name,
+				Path:    n.Path,
+				Size:    0,
+				IsDir:   true,
+				ModTime: n.ModTime,
+			})
+			return
+		}
+		for _, sub := range n.Subdirs {
+			collect(sub)
+		}
+	}
+	collect(r.Root)
+	return empty
+}

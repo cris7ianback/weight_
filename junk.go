@@ -152,6 +152,12 @@ func ScanJunkFiles(ctx context.Context) (*JunkScanResult, error) {
 			Safety:      "safe",
 		},
 		{
+			ID:          "apps_games",
+			Name:        "Caché de juegos y aplicaciones",
+			Description: "Cachés regenerables de Steam, Epic Games, Spotify, NVIDIA Shaders y apps de mensajería.",
+			Safety:      "safe",
+		},
+		{
 			ID:          "installers",
 			Name:        "Instaladores y archivos residuales",
 			Description: "Instaladores (.exe, .msi) antiguos en Descargas y archivos .tmp/.log/.dmp grandes.",
@@ -260,6 +266,25 @@ func ScanJunkFiles(ctx context.Context) (*JunkScanResult, error) {
 		addTarget("dev", "Gradle caches", filepath.Join(homeDir, ".gradle", "caches"), "Caché de compilación Gradle", true)
 		addTarget("dev", "Maven repository", filepath.Join(homeDir, ".m2", "repository"), "Caché local de artefactos Maven", true)
 	}
+
+	// 4. Gaming & heavy desktop app caches
+	if localAppData != "" {
+		addTarget("apps_games", "NVIDIA DXCache", filepath.Join(localAppData, "NVIDIA", "DXCache"), "Caché regenerable de shaders DirectX de NVIDIA", true)
+		addTarget("apps_games", "NVIDIA GLCache", filepath.Join(localAppData, "NVIDIA", "GLCache"), "Caché regenerable OpenGL de NVIDIA", true)
+		addTarget("apps_games", "AMD DxCache", filepath.Join(localAppData, "AMD", "DxCache"), "Caché regenerable de shaders AMD", true)
+		addTarget("apps_games", "Spotify Storage", filepath.Join(localAppData, "Spotify", "Storage"), "Caché de música descargada temporalmente por Spotify", true)
+		addTarget("apps_games", "Spotify Data", filepath.Join(localAppData, "Spotify", "Data"), "Caché local de Spotify", true)
+		addTarget("apps_games", "Epic Games WebCache", filepath.Join(localAppData, "EpicGamesLauncher", "Saved", "webcache"), "Caché web de Epic Games Launcher", true)
+		addTarget("apps_games", "Epic Games WebCache (4430)", filepath.Join(localAppData, "EpicGamesLauncher", "Saved", "webcache_4430"), "Caché web de Epic Games Launcher", true)
+		addTarget("apps_games", "Steam HTML Cache", filepath.Join(localAppData, "Steam", "htmlcache"), "Caché web de la tienda de Steam", true)
+	}
+	if appData != "" {
+		addTarget("apps_games", "Telegram Desktop caché", filepath.Join(appData, "Telegram Desktop", "tdata", "user_data"), "Caché local de fotos y archivos de Telegram", true)
+	}
+	// Steam Program Files caches
+	addTarget("apps_games", "Steam Shader Cache", `C:\Program Files (x86)\Steam\steamapps\shadercache`, "Caché de shaders compilados de Steam", true)
+	addTarget("apps_games", "Steam Descargas temporales", `C:\Program Files (x86)\Steam\steamapps\downloading`, "Archivos temporales de descargas incompletas de Steam", true)
+	addTarget("apps_games", "Steam HTTP Cache", `C:\Program Files (x86)\Steam\appcache\httpcache`, "Caché HTTP de Steam", true)
 
 	// Measure all directory targets in parallel
 	var mu sync.Mutex

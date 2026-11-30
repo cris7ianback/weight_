@@ -34,6 +34,10 @@ export function GetDrives() {
   return window['go']['main']['App']['GetDrives']();
 }
 
+export function GetEmptyDirs(arg1) {
+  return window['go']['main']['App']['GetEmptyDirs'](arg1);
+}
+
 export function GetFolderView(arg1) {
   return window['go']['main']['App']['GetFolderView'](arg1);
 }
@@ -48,6 +52,14 @@ export function GetInstalledApps() {
 
 export function GetLargestFiles(arg1) {
   return window['go']['main']['App']['GetLargestFiles'](arg1);
+}
+
+export function GetOldLargeFiles(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GetOldLargeFiles'](arg1, arg2, arg3);
+}
+
+export function GetProcesses() {
+  return window['go']['main']['App']['GetProcesses']();
 }
 
 export function GetStartupItems() {
@@ -66,8 +78,16 @@ export function InstallWindowsDriverUpdates() {
   return window['go']['main']['App']['InstallWindowsDriverUpdates']();
 }
 
+export function KillProcess(arg1) {
+  return window['go']['main']['App']['KillProcess'](arg1);
+}
+
 export function OpenInExplorer(arg1) {
   return window['go']['main']['App']['OpenInExplorer'](arg1);
+}
+
+export function OpenTerminalAt(arg1) {
+  return window['go']['main']['App']['OpenTerminalAt'](arg1);
 }
 
 export function OpenURL(arg1) {
@@ -76,6 +96,10 @@ export function OpenURL(arg1) {
 
 export function OpenWindowsDriverSettings() {
   return window['go']['main']['App']['OpenWindowsDriverSettings']();
+}
+
+export function SaveReport(arg1, arg2) {
+  return window['go']['main']['App']['SaveReport'](arg1, arg2);
 }
 
 export function ScanJunk() {

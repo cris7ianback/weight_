@@ -18,6 +18,8 @@ export function FindLeftovers(arg1:string,arg2:string):Promise<Array<main.JunkIt
 
 export function GetDrives():Promise<Array<main.DriveInfo>>;
 
+export function GetEmptyDirs(arg1:number):Promise<Array<main.ItemView>>;
+
 export function GetFolderView(arg1:string):Promise<main.FolderView>;
 
 export function GetHardware():Promise<main.SystemHardwareReport>;
@@ -25,6 +27,10 @@ export function GetHardware():Promise<main.SystemHardwareReport>;
 export function GetInstalledApps():Promise<main.InstalledAppsResult>;
 
 export function GetLargestFiles(arg1:number):Promise<Array<main.ItemView>>;
+
+export function GetOldLargeFiles(arg1:number,arg2:number,arg3:number):Promise<Array<main.ItemView>>;
+
+export function GetProcesses():Promise<main.ProcessListResult>;
 
 export function GetStartupItems():Promise<main.StartupListResult>;
 
@@ -34,11 +40,17 @@ export function InstallManufacturerUpdater(arg1:string):Promise<main.UpgradeResu
 
 export function InstallWindowsDriverUpdates():Promise<main.UpgradeResult>;
 
+export function KillProcess(arg1:number):Promise<main.UpgradeResult>;
+
 export function OpenInExplorer(arg1:string):Promise<void>;
+
+export function OpenTerminalAt(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
 export function OpenWindowsDriverSettings():Promise<void>;
+
+export function SaveReport(arg1:string,arg2:string):Promise<string>;
 
 export function ScanJunk():Promise<main.JunkScanResult>;
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -240,4 +241,75 @@ func (a *App) GetStartupItems() (*StartupListResult, error) {
 // ToggleStartupItem enables or disables a Windows startup item safely via StartupApproved.
 func (a *App) ToggleStartupItem(name, scope string, enabled bool) (*UpgradeResult, error) {
 	return SetStartupItemEnabled(a.ctx, name, scope, enabled)
+}
+
+// GetOldLargeFiles returns large files (>= minBytes) not modified in olderThanDays days.
+func (a *App) GetOldLargeFiles(limit int, minBytes int64, olderThanDays int) ([]ItemView, error) {
+	a.mu.Lock()
+	res := a.lastResult
+	a.mu.Unlock()
+	if res == nil {
+		return nil, errors.New("primero escanea un disco o carpeta")
+	}
+	return res.GetOldLargeFiles(limit, minBytes, olderThanDays), nil
+}
+
+// GetEmptyDirs returns empty directories across the most recently scanned drive/folder.
+func (a *App) GetEmptyDirs(limit int) ([]ItemView, error) {
+	a.mu.Lock()
+	res := a.lastResult
+	a.mu.Unlock()
+	if res == nil {
+		return nil, errors.New("primero escanea un disco o carpeta")
+	}
+	return res.GetEmptyDirs(limit), nil
+}
+
+// OpenTerminalAt opens a PowerShell window at the given folder (or parent folder if path is a file).
+func (a *App) OpenTerminalAt(path string) error {
+	dir := path
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	cmd := exec.Command("cmd", "/c", "start", "powershell.exe", "-NoExit", "-Command", "Set-Location -LiteralPath '"+dir+"'")
+	return cmd.Start()
+}
+
+// SaveReport opens a native Save File dialog and writes the exported CSV/TXT report.
+func (a *App) SaveReport(defaultName, content string) (string, error) {
+	ext := filepath.Ext(defaultName)
+	pattern := "*.txt"
+	filterName := "Archivo de texto (*.txt)"
+	if ext == ".csv" {
+		pattern = "*.csv"
+		filterName = "Archivo CSV (*.csv)"
+	}
+
+	dest, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Exportar reporte",
+		DefaultFilename: defaultName,
+		Filters: []runtime.FileFilter{
+			{DisplayName: filterName, Pattern: pattern},
+			{DisplayName: "Todos los archivos (*.*)", Pattern: "*.*"},
+		},
+	})
+	if err != nil || dest == "" {
+		return "", err
+	}
+	// Prepend UTF-8 BOM for clean Excel CSV opening in Spanish Windows
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	if err := os.WriteFile(dest, append(bom, []byte(content)...), 0o644); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// GetProcesses returns live top running processes and CPU/RAM usage.
+func (a *App) GetProcesses() (*ProcessListResult, error) {
+	return GetLiveProcesses(a.ctx)
+}
+
+// KillProcess terminates a running process by PID.
+func (a *App) KillProcess(pid int) (*UpgradeResult, error) {
+	return KillProcessByPID(a.ctx, pid)
 }
