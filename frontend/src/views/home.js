@@ -96,6 +96,7 @@ export async function handleSelfUpdate() {
     try {
         const res = await InstallAppUpdate(
             state.appUpdate.installerUrl || '',
+            state.appUpdate.portableUrl || '',
             state.appUpdate.releaseUrl || ''
         );
         state.sysToast = res.message;

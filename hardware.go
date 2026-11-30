@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -118,6 +119,8 @@ type ManufacturerUpdater struct {
 	WingetID    string `json:"wingetId"` // empty if direct web download only
 	OfficialURL string `json:"officialUrl"`
 	MatchedFor  string `json:"matchedFor"`
+	IsInstalled bool   `json:"isInstalled"`
+	LaunchCmd   string `json:"launchCmd"`
 }
 
 // SystemHardwareReport is the comprehensive hardware specification payload.
@@ -202,10 +205,38 @@ func resolveManufacturerDriverURL(manufacturer, deviceName string) (string, stri
 	}
 }
 
-// buildManufacturerUpdaters matches the user's actual hardware to official OEM/vendor driver updaters.
+// buildManufacturerUpdaters matches the user's actual hardware to official OEM/vendor driver updaters
+// and detects whether each official tool is already installed locally.
 func buildManufacturerUpdaters(rep *SystemHardwareReport) []ManufacturerUpdater {
 	var list []ManufacturerUpdater
 	added := make(map[string]bool)
+
+	// Fast <10ms registry check of installed app names to detect already-installed OEM assistants
+	var installedNames []string
+	if appsRes, err := ListInstalledApps(context.Background()); err == nil && appsRes != nil {
+		for _, a := range appsRes.Items {
+			installedNames = append(installedNames, strings.ToLower(a.Name))
+		}
+	}
+	hasInstalledKeyword := func(keywords ...string) bool {
+		for _, appName := range installedNames {
+			for _, kw := range keywords {
+				if strings.Contains(appName, kw) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	firstExistingExe := func(paths ...string) string {
+		for _, p := range paths {
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				return p
+			}
+		}
+		return ""
+	}
+
 	add := func(key string, u ManufacturerUpdater) {
 		if added[key] {
 			return
@@ -227,63 +258,90 @@ func buildManufacturerUpdaters(rep *SystemHardwareReport) []ManufacturerUpdater 
 	}
 
 	if strings.Contains(allText, "nvidia") || strings.Contains(allText, "geforce") || strings.Contains(allText, "rtx") || strings.Contains(allText, "gtx") {
+		nvExe := firstExistingExe(
+			`C:\Program Files\NVIDIA Corporation\NVIDIA app\CEF\NVIDIA app.exe`,
+			`C:\Program Files\NVIDIA Corporation\NVIDIA GeForce Experience\NVIDIA GeForce Experience.exe`,
+		)
 		add("nvidia", ManufacturerUpdater{
 			Vendor:      "NVIDIA",
 			ToolName:    "NVIDIA App",
-			Description: "Descarga e instala automáticamente los últimos drivers oficiales GeForce/Studio directo de NVIDIA.",
+			Description: "Descarga e instala automáticamente los últimos drivers oficiales GeForce Game Ready / Studio directo de NVIDIA.",
 			WingetID:    "Nvidia.NvidiaApp",
 			OfficialURL: "https://www.nvidia.com/es-la/drivers/",
 			MatchedFor:  "Tarjeta gráfica NVIDIA",
+			IsInstalled: nvExe != "" || hasInstalledKeyword("nvidia app", "geforce experience"),
+			LaunchCmd:   nvExe,
 		})
 	}
 	if strings.Contains(allText, "amd") || strings.Contains(allText, "radeon") || strings.Contains(allText, "ryzen") {
+		amdExe := firstExistingExe(`C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe`)
 		add("amd", ManufacturerUpdater{
 			Vendor:      "AMD",
-			ToolName:    "AMD Auto-Detect & Install",
-			Description: "Herramienta oficial de AMD para detectar e instalar drivers Radeon y Chipset Ryzen.",
+			ToolName:    "AMD Software: Adrenalin / Auto-Detect",
+			Description: "Herramienta oficial de AMD para detectar e instalar drivers gráficos Radeon y Chipset Ryzen.",
 			WingetID:    "",
 			OfficialURL: "https://www.amd.com/es/support/download/drivers.html",
 			MatchedFor:  "Procesador / Gráficos AMD",
+			IsInstalled: amdExe != "" || hasInstalledKeyword("amd software", "amd chipset"),
+			LaunchCmd:   amdExe,
 		})
 	}
 	if strings.Contains(allText, "intel") {
+		dsaExe := firstExistingExe(`C:\Program Files (x86)\Intel\Driver and Support Assistant\DSATray.exe`)
+		dsaInstalled := dsaExe != "" || hasInstalledKeyword("intel driver & support assistant", "asistente del controlador y asistencia técnica de intel")
+		launchDSA := ""
+		if dsaInstalled {
+			launchDSA = "https://www.intel.la/content/www/xl/es/support/detect.html"
+		}
 		add("intel", ManufacturerUpdater{
 			Vendor:      "Intel",
 			ToolName:    "Intel Driver & Support Assistant",
-			Description: "Escanea e instala drivers oficiales directo de Intel (Gráficos, Wi-Fi, Bluetooth, Chipset).",
+			Description: "Escanea e instala drivers oficiales directo de Intel (Gráficos Arc/Iris, Wi-Fi, Bluetooth y Chipset).",
 			WingetID:    "Intel.IntelDriverAndSupportAssistant",
 			OfficialURL: "https://www.intel.la/content/www/xl/es/support/detect.html",
 			MatchedFor:  "CPU / Red / Gráficos Intel",
+			IsInstalled: dsaInstalled,
+			LaunchCmd:   launchDSA,
 		})
 	}
 	if strings.Contains(allText, "lenovo") {
+		lenExe := firstExistingExe(`C:\Program Files (x86)\Lenovo\System Update\tvsu.exe`)
 		add("lenovo", ManufacturerUpdater{
 			Vendor:      "Lenovo",
 			ToolName:    "Lenovo System Update",
-			Description: "Descarga drivers, firmware y BIOS oficiales directo de Lenovo para tu modelo.",
+			Description: "Descarga drivers, firmware y BIOS oficiales certificados por Lenovo para tu modelo exacto.",
 			WingetID:    "Lenovo.SystemUpdate",
 			OfficialURL: "https://pcsupport.lenovo.com/drivers-software",
 			MatchedFor:  rep.SystemModel,
+			IsInstalled: lenExe != "" || hasInstalledKeyword("lenovo system update", "lenovo vantage"),
+			LaunchCmd:   lenExe,
 		})
 	}
 	if strings.Contains(allText, "dell") || strings.Contains(allText, "alienware") {
+		dellExe := firstExistingExe(
+			`C:\Program Files\Dell\CommandUpdate\DellCommandUpdate.exe`,
+			`C:\Program Files (x86)\Dell\CommandUpdate\DellCommandUpdate.exe`,
+		)
 		add("dell", ManufacturerUpdater{
 			Vendor:      "Dell",
 			ToolName:    "Dell Command | Update",
-			Description: "Actualiza drivers y BIOS oficiales directo desde los servidores de Dell.",
+			Description: "Actualiza drivers, chipset y BIOS oficiales directo desde los servidores de ingeniería de Dell.",
 			WingetID:    "Dell.CommandUpdate",
 			OfficialURL: "https://www.dell.com/support/home/drivers",
 			MatchedFor:  rep.SystemModel,
+			IsInstalled: dellExe != "" || hasInstalledKeyword("dell command", "supportassist"),
+			LaunchCmd:   dellExe,
 		})
 	}
 	if strings.Contains(allText, "hewlett-packard") || strings.Contains(allText, "hp inc") || strings.HasPrefix(strings.ToLower(rep.SystemVendor), "hp") {
 		add("hp", ManufacturerUpdater{
 			Vendor:      "HP",
 			ToolName:    "HP Support Assistant",
-			Description: "Detecta e instala drivers oficiales de HP para tu equipo.",
+			Description: "Detecta e instala drivers y BIOS oficiales de HP para tu notebook o PC.",
 			WingetID:    "HP.SupportAssistant",
 			OfficialURL: "https://support.hp.com/drivers",
 			MatchedFor:  rep.SystemModel,
+			IsInstalled: hasInstalledKeyword("hp support assistant"),
 		})
 	}
 	if strings.Contains(allText, "asus") || strings.Contains(allText, "asustek") {

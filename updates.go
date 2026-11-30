@@ -5,11 +5,13 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -20,13 +22,13 @@ import (
 
 // SoftwareUpdate represents an installed program that has a newer version available via winget.
 type SoftwareUpdate struct {
-	Name        string `json:"name"`
-	ID          string `json:"id"`
-	CurrentVer  string `json:"currentVer"`
+	Name         string `json:"name"`
+	ID           string `json:"id"`
+	CurrentVer   string `json:"currentVer"`
 	AvailableVer string `json:"availableVer"`
-	Source      string `json:"source"`
-	Status      string `json:"status"` // "obsolete" | "outdated"
-	StatusLabel string `json:"statusLabel"`
+	Source       string `json:"source"`
+	Status       string `json:"status"` // "obsolete" | "outdated"
+	StatusLabel  string `json:"statusLabel"`
 }
 
 // SoftwareScanResult holds the result of checking installed software via winget.
@@ -39,71 +41,40 @@ type SoftwareScanResult struct {
 	Items             []SoftwareUpdate `json:"items"`
 }
 
-// UpgradeResult reports the outcome of upgrading one or all software packages.
+// SoftwarePackageTarget identifies one package in an in-app silent upgrade queue.
+type SoftwarePackageTarget struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// SoftwareUpgradeProgress is streamed via Wails events ("software:upgrade-progress") while apps update in-app.
+type SoftwareUpgradeProgress struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Phase          string `json:"phase"` // "queued" | "preparing" | "downloading" | "verifying" | "installing" | "elevating" | "done" | "error"
+	Percent        int    `json:"percent"`
+	DownloadedText string `json:"downloadedText"` // e.g. "18.4 MB / 42.1 MB"
+	Message        string `json:"message"`
+	QueueIndex     int    `json:"queueIndex"` // 1-based
+	QueueTotal     int    `json:"queueTotal"`
+	Done           bool   `json:"done"`
+	Success        bool   `json:"success"`
+}
+
+// SoftwareBatchResult summarizes a multi-app in-app silent upgrade session.
+type SoftwareBatchResult struct {
+	TotalRequested int      `json:"totalRequested"`
+	SucceededCount int      `json:"succeededCount"`
+	FailedCount    int      `json:"failedCount"`
+	Cancelled      bool     `json:"cancelled"`
+	SucceededIDs   []string `json:"succeededIds"`
+	Message        string   `json:"message"`
+}
+
+// UpgradeResult reports the outcome of upgrading software, drivers, or system tools.
 type UpgradeResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
-}
-
-// DriverInfo represents an installed signed Windows hardware driver and its update/age status.
-type DriverInfo struct {
-	DeviceName      string `json:"deviceName"`
-	DeviceClass     string `json:"deviceClass"`
-	ClassLabel      string `json:"classLabel"`
-	Manufacturer    string `json:"manufacturer"`
-	Version         string `json:"version"`
-	Date            string `json:"date"`
-	AgeDays         int    `json:"ageDays"`
-	AgeLabel        string `json:"ageLabel"`
-	Status          string `json:"status"` // "obsolete" | "aging" | "ok"
-	StatusLabel     string `json:"statusLabel"`
-	IsKeyDevice     bool   `json:"isKeyDevice"`
-	VendorURL       string `json:"vendorUrl"`
-	VendorLabel     string `json:"vendorLabel"`
-	UpdateAvailable bool   `json:"updateAvailable"`
-	UpdateID        string `json:"updateId"`
-	UpdateTitle     string `json:"updateTitle"`
-	UpdateSize      int64  `json:"updateSize"`
-}
-
-// HardwareDriverGroup groups drivers by hardware category (GPU, Network, Audio, etc.).
-type HardwareDriverGroup struct {
-	ClassID       string       `json:"classId"`
-	ClassLabel    string       `json:"classLabel"`
-	IsKeyGroup    bool         `json:"isKeyGroup"`
-	UpdatesCount  int          `json:"updatesCount"`
-	ObsoleteCount int          `json:"obsoleteCount"`
-	Drivers       []DriverInfo `json:"drivers"`
-}
-
-// DriverScanResult holds the per-hardware driver audit and matched official updates.
-type DriverScanResult struct {
-	TotalDrivers      int                   `json:"totalDrivers"`
-	VeryObsoleteCount int                   `json:"veryObsoleteCount"`
-	AgingCount        int                   `json:"agingCount"`
-	PendingUpdates    int                   `json:"pendingUpdates"`
-	ElapsedMs         int64                 `json:"elapsedMs"`
-	Items             []DriverInfo          `json:"items"`
-	Groups            []HardwareDriverGroup `json:"groups"`
-	UnmatchedUpdates  []WindowsUpdateDriver `json:"unmatchedUpdates"`
-}
-
-// WindowsUpdateDriver represents a pending official driver update reported by Windows Update.
-type WindowsUpdateDriver struct {
-	UpdateID    string `json:"updateId"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	DriverClass string `json:"driverClass"`
-	DriverModel string `json:"driverModel"`
-	SizeBytes   int64  `json:"sizeBytes"`
-}
-
-// DriverUpdateCheckResult holds the result of querying Windows Update for drivers.
-type DriverUpdateCheckResult struct {
-	AvailableCount int                   `json:"availableCount"`
-	ElapsedMs      int64                 `json:"elapsedMs"`
-	Error          string                `json:"error"`
-	Updates        []WindowsUpdateDriver `json:"updates"`
 }
 
 func hiddenCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -112,7 +83,11 @@ func hiddenCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-var numPartRe = regexp.MustCompile(`\d+`)
+var (
+	numPartRe      = regexp.MustCompile(`\d+`)
+	dlBytesProgRe  = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(KB|MB|GB)\s*/\s*(\d+(?:[.,]\d+)?)\s*(KB|MB|GB)`)
+	dlPercentRe    = regexp.MustCompile(`(\d{1,3})\s*%`)
+)
 
 func parseVersionParts(v string) []int {
 	matches := numPartRe.FindAllString(v, 4)
@@ -125,6 +100,70 @@ func parseVersionParts(v string) []int {
 	return parts
 }
 
+func unitMultiplier(unit string) float64 {
+	switch strings.ToUpper(strings.TrimSpace(unit)) {
+	case "KB":
+		return 1024
+	case "MB":
+		return 1024 * 1024
+	case "GB":
+		return 1024 * 1024 * 1024
+	default:
+		return 1
+	}
+}
+
+// parseWingetProgressLine inspects a single line/carriage-return segment from winget stdout
+// and extracts phase, percent (0..100), and human download progress ("14.2 MB / 35.0 MB") across English & Spanish locales.
+func parseWingetProgressLine(rawLine string) (phase string, pct int, dlText string, matched bool) {
+	line := strings.TrimSpace(rawLine)
+	if len(line) < 3 {
+		return "", 0, "", false
+	}
+
+	// Check byte counter e.g. "14.2 MB / 56.0 MB"
+	if m := dlBytesProgRe.FindStringSubmatch(line); len(m) == 5 {
+		curVal, err1 := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", "."), 64)
+		totVal, err2 := strconv.ParseFloat(strings.ReplaceAll(m[3], ",", "."), 64)
+		dlStr := fmt.Sprintf("%s %s / %s %s", m[1], strings.ToUpper(m[2]), m[3], strings.ToUpper(m[4]))
+		if err1 == nil && err2 == nil && totVal > 0 {
+			curBytes := curVal * unitMultiplier(m[2])
+			totBytes := totVal * unitMultiplier(m[4])
+			if totBytes > 0 {
+				ratio := (curBytes / totBytes) * 100.0
+				// Map download phase into 12%..68% of total upgrade bar
+				mapped := 12 + int(math.Round(math.Min(100, math.Max(0, ratio))*0.56))
+				return "downloading", mapped, dlStr, true
+			}
+		}
+		return "downloading", 35, dlStr, true
+	}
+
+	lower := strings.ToLower(line)
+
+	if strings.Contains(lower, "downloading") || strings.Contains(lower, "descargando") {
+		return "downloading", 14, "", true
+	}
+	if strings.Contains(lower, "verified") || strings.Contains(lower, "verific") || strings.Contains(lower, "hash") {
+		return "verifying", 72, "", true
+	}
+	if strings.Contains(lower, "starting package install") || strings.Contains(lower, "iniciando instalaci") || strings.Contains(lower, "instalando") || strings.Contains(lower, "installing") {
+		return "installing", 84, "", true
+	}
+	if strings.Contains(lower, "successfully installed") || strings.Contains(lower, "instalado correctamente") {
+		return "done", 100, "", true
+	}
+
+	if m := dlPercentRe.FindStringSubmatch(line); len(m) == 2 {
+		if v, err := strconv.Atoi(m[1]); err == nil && v >= 0 && v <= 100 {
+			mapped := 12 + int(math.Round(float64(v)*0.56))
+			return "downloading", mapped, fmt.Sprintf("%d%%", v), true
+		}
+	}
+
+	return "", 0, "", false
+}
+
 // classifySoftwareObsolescence determines if a version gap indicates very outdated software.
 func classifySoftwareObsolescence(currentVer, availVer string) (string, string) {
 	cur := parseVersionParts(currentVer)
@@ -134,11 +173,9 @@ func classifySoftwareObsolescence(currentVer, availVer string) (string, string) 
 		return "outdated", "Actualizable"
 	}
 
-	// Major version behind (e.g. 1.x -> 2.x, or 120.x -> 130.x)
 	if avail[0] > cur[0] {
 		return "obsolete", "Muy obsoleto"
 	}
-	// Same major, but >= 5 minor versions behind
 	if len(cur) >= 2 && len(avail) >= 2 && avail[0] == cur[0] && (avail[1]-cur[1]) >= 5 {
 		return "obsolete", "Muy obsoleto"
 	}
@@ -148,12 +185,10 @@ func classifySoftwareObsolescence(currentVer, availVer string) (string, string) 
 
 // parseWingetUpgradeOutput parses `winget upgrade` tabular output cleanly across locales.
 func parseWingetUpgradeOutput(raw string) []SoftwareUpdate {
-	// Normalize carriage returns (winget emits spinner lines separated by \r)
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 
 	sepIdx := -1
 	for i, line := range lines {
-		// Take the last segment if \r spinner preceded the line
 		if idx := strings.LastIndex(line, "\r"); idx >= 0 {
 			line = line[idx+1:]
 		}
@@ -180,7 +215,6 @@ func parseWingetUpgradeOutput(raw string) []SoftwareUpdate {
 		if trimmed == "" {
 			continue
 		}
-		// Footer summary line (e.g., "5 upgrades available." or "5 actualizaciones disponibles.")
 		if !strings.Contains(trimmed, "  ") {
 			break
 		}
@@ -203,7 +237,6 @@ func parseWingetUpgradeOutput(raw string) []SoftwareUpdate {
 			continue
 		}
 
-		// Clean leading "< " that winget uses for approximate versions
 		cleanCur := strings.TrimPrefix(curVer, "< ")
 		status, label := classifySoftwareObsolescence(cleanCur, availVer)
 
@@ -218,7 +251,6 @@ func parseWingetUpgradeOutput(raw string) []SoftwareUpdate {
 		})
 	}
 
-	// Sort: "obsolete" first, then alphabetically by name
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Status != items[j].Status {
 			return items[i].Status == "obsolete"
@@ -269,506 +301,275 @@ func CheckSoftwareUpdates(ctx context.Context) (*SoftwareScanResult, error) {
 	}, nil
 }
 
-// UpgradeSoftwareByID upgrades a single software package using winget.
-func UpgradeSoftwareByID(ctx context.Context, id string) (*UpgradeResult, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("ID de paquete vacío")
+func phaseLabelSpanish(phase, dlText string) string {
+	switch phase {
+	case "preparing":
+		return "Preparando actualización silenciosa..."
+	case "downloading":
+		if dlText != "" {
+			return "Descargando dentro de Weight (" + dlText + ")..."
+		}
+		return "Descargando instalador oficial..."
+	case "verifying":
+		return "Verificando integridad SHA-256..."
+	case "installing":
+		return "Instalando silenciosamente en segundo plano..."
+	case "elevating":
+		return "Completando instalación silenciosa como Administrador..."
+	case "done":
+		return "Actualizado correctamente"
+	default:
+		return "Procesando..."
 	}
+}
 
+func needsElevationFallback(output string) bool {
+	lower := strings.ToLower(output)
+	return strings.Contains(lower, "administrator") ||
+		strings.Contains(lower, "administrador") ||
+		strings.Contains(lower, "elevation") ||
+		strings.Contains(lower, "elevación") ||
+		strings.Contains(lower, "access is denied") ||
+		strings.Contains(lower, "acceso denegado") ||
+		strings.Contains(lower, "1603")
+}
+
+func isAlreadyUpToDateWinget(output string) bool {
+	lower := strings.ToLower(output)
+	return strings.Contains(lower, "no available upgrade") ||
+		strings.Contains(lower, "no newer package versions") ||
+		strings.Contains(lower, "no se encontraron actualizaciones") ||
+		strings.Contains(lower, "already installed") ||
+		strings.Contains(lower, "ya está instalado")
+}
+
+// runSilentWingetSingle executes `winget <subcmd> --id <id> --silent` completely hidden inside Weight,
+// streaming live download/install progress via onProgress and automatically elevating if a machine-wide installer needs UAC.
+func runSilentWingetSingle(
+	ctx context.Context,
+	subcmd string, // "upgrade" or "install"
+	pkg SoftwarePackageTarget,
+	qIndex, qTotal int,
+	onProgress func(SoftwareUpgradeProgress),
+) *UpgradeResult {
 	wgPath := resolveWingetPath()
 	if wgPath == "" {
-		return &UpgradeResult{Success: false, Message: "winget no está instalado. Instálalo desde Inicio o Estado del sistema."}, nil
+		return &UpgradeResult{Success: false, Message: "winget no está instalado."}
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-
-	cmd := hiddenCmd(runCtx, wgPath, "upgrade",
-		"--id", id,
-		"--exact",
-		"--accept-package-agreements",
-		"--accept-source-agreements",
-		"--disable-interactivity",
-	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	if err != nil {
-		msg := strings.TrimSpace(out.String())
-		if len(msg) > 220 {
-			msg = msg[len(msg)-220:]
+	emit := func(phase string, pct int, dlText, msg string, done, ok bool) {
+		if onProgress == nil {
+			return
 		}
 		if msg == "" {
-			msg = err.Error()
+			msg = phaseLabelSpanish(phase, dlText)
 		}
-		return &UpgradeResult{
-			Success: false,
-			Message: "No se pudo actualizar: " + msg,
-		}, nil
+		onProgress(SoftwareUpgradeProgress{
+			ID:             pkg.ID,
+			Name:           pkg.Name,
+			Phase:          phase,
+			Percent:        pct,
+			DownloadedText: dlText,
+			Message:        msg,
+			QueueIndex:     qIndex,
+			QueueTotal:     qTotal,
+			Done:           done,
+			Success:        ok,
+		})
 	}
 
-	return &UpgradeResult{
-		Success: true,
-		Message: "Actualizado correctamente.",
-	}, nil
-}
-
-// UpgradeAllSoftwarePackages upgrades all upgradable packages via winget.
-func UpgradeAllSoftwarePackages(ctx context.Context) (*UpgradeResult, error) {
-	wgPath := resolveWingetPath()
-	if wgPath == "" {
-		return &UpgradeResult{Success: false, Message: "winget no está instalado."}, nil
-	}
-
-	runCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	defer cancel()
-
-	cmd := hiddenCmd(runCtx, wgPath, "upgrade",
-		"--all",
-		"--accept-package-agreements",
-		"--accept-source-agreements",
-		"--disable-interactivity",
-	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	if err != nil {
-		return &UpgradeResult{
-			Success: false,
-			Message: "Algunas actualizaciones requieren confirmación o no pudieron completarse.",
-		}, nil
-	}
-	return &UpgradeResult{
-		Success: true,
-		Message: "Software actualizado correctamente.",
-	}, nil
-}
-
-// InstallOfficialVendorTool downloads and installs (or updates) an official OEM driver utility via winget.
-func InstallOfficialVendorTool(ctx context.Context, wingetID string) (*UpgradeResult, error) {
-	if strings.TrimSpace(wingetID) == "" {
-		return nil, errors.New("paquete no disponible")
-	}
-
-	wgPath := resolveWingetPath()
-	if wgPath == "" {
-		return &UpgradeResult{Success: false, Message: "Falta instalar winget para descargar la herramienta automáticamente."}, nil
-	}
+	emit("preparing", 8, "", "Preparando actualización silenciosa...", false, false)
 
 	runCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 
-	cmd := hiddenCmd(runCtx, wgPath, "install",
-		"--id", wingetID,
+	args := []string{
+		subcmd,
+		"--id", pkg.ID,
 		"--exact",
+		"--silent",
 		"--accept-package-agreements",
 		"--accept-source-agreements",
 		"--disable-interactivity",
-	)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	outStr := out.String()
+	}
+	if subcmd == "upgrade" {
+		args = append(args, "--include-unknown")
+	}
+
+	cmd := hiddenCmd(runCtx, wgPath, args...)
+	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
-		// If already installed, try upgrading it
-		lower := strings.ToLower(outStr)
-		if strings.Contains(lower, "already installed") || strings.Contains(lower, "ya instalado") || strings.Contains(lower, "no available upgrade") {
-			return &UpgradeResult{
-				Success: true,
-				Message: "La herramienta oficial del fabricante ya está instalada y actualizada en tu equipo.",
-			}, nil
-		}
-		return &UpgradeResult{
-			Success: false,
-			Message: "No se pudo instalar automáticamente. Puedes abrir el portal oficial del fabricante.",
-		}, nil
+		return &UpgradeResult{Success: false, Message: err.Error()}
+	}
+	cmd.Stderr = cmd.Stdout
+
+	if err := cmd.Start(); err != nil {
+		return &UpgradeResult{Success: false, Message: err.Error()}
 	}
 
-	return &UpgradeResult{
-		Success: true,
-		Message: "Herramienta oficial del fabricante instalada correctamente. Ábrela desde el menú Inicio para aplicar los drivers.",
-	}, nil
-}
+	var fullLog bytes.Buffer
+	var lineBuf bytes.Buffer
+	curPct := 8
+	curPhase := "preparing"
+	curDL := ""
+	lastEmit := time.Time{}
 
-type rawDriverRow struct {
-	DeviceName   string `json:"DeviceName"`
-	DeviceClass  string `json:"DeviceClass"`
-	Manufacturer string `json:"Manufacturer"`
-	DriverVersion string `json:"DriverVersion"`
-	DriverDate   string `json:"DriverDate"`
-}
-
-func translateDriverClass(cls string) (string, bool) {
-	switch strings.ToLower(cls) {
-	case "display":
-		return "Gráficos", true
-	case "net":
-		return "Red", true
-	case "media":
-		return "Audio y video", true
-	case "bluetooth":
-		return "Bluetooth", true
-	case "diskdrive", "scsiadapter", "hdc":
-		return "Almacenamiento", true
-	case "usb":
-		return "USB", true
-	case "camera", "image":
-		return "Cámara", true
-	case "monitor":
-		return "Monitor", false
-	case "hidclass", "keyboard", "mouse":
-		return "Periféricos", false
-	case "system":
-		return "Sistema", false
-	default:
-		if cls == "" {
-			return "Otro", false
-		}
-		return cls, false
-	}
-}
-
-func formatAgeDays(days int) string {
-	if days < 30 {
-		return fmt.Sprintf("%d días", days)
-	}
-	months := days / 30
-	if months < 12 {
-		if months == 1 {
-			return "1 mes"
-		}
-		return fmt.Sprintf("%d meses", months)
-	}
-	years := float64(days) / 365.25
-	return fmt.Sprintf("%.1f años", years)
-}
-
-// CheckInstalledDrivers audits signed hardware drivers via CIM/WMI and flags outdated ones.
-func CheckInstalledDrivers(ctx context.Context) (*DriverScanResult, error) {
-	start := time.Now()
-
-	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	psScript := `
-$ErrorActionPreference = 'SilentlyContinue'
-$drivers = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and $_.DriverDate } | Select-Object DeviceName, DeviceClass, Manufacturer, DriverVersion, @{Name='DriverDate';Expression={$_.DriverDate.ToString('yyyy-MM-dd')}}
-$drivers | ConvertTo-Json -Compress
-`
-	cmd := hiddenCmd(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("error consultando drivers: %w", err)
-	}
-
-	raw := strings.TrimSpace(out.String())
-	if raw == "" {
-		return &DriverScanResult{
-			ElapsedMs: time.Since(start).Milliseconds(),
-			Items:     []DriverInfo{},
-		}, nil
-	}
-
-	// PowerShell returns an object instead of array if only 1 driver exists
-	var rows []rawDriverRow
-	if strings.HasPrefix(raw, "[") {
-		if err := json.Unmarshal([]byte(raw), &rows); err != nil {
-			return nil, err
-		}
-	} else {
-		var single rawDriverRow
-		if err := json.Unmarshal([]byte(raw), &single); err == nil {
-			rows = append(rows, single)
-		}
-	}
-
-	now := time.Now()
-	seen := make(map[string]bool)
-	var items []DriverInfo
-	veryObs := 0
-	aging := 0
-
-	for _, r := range rows {
-		name := strings.TrimSpace(r.DeviceName)
-		if name == "" {
-			continue
-		}
-		key := strings.ToLower(name + "|" + r.DriverVersion)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-
-		// Skip generic inbox Microsoft system/HID drivers dated 2006 (Windows standard placeholder date)
-		dt, err := time.Parse("2006-01-02", strings.TrimSpace(r.DriverDate))
-		if err != nil {
-			continue
-		}
-		classLabel, isKey := translateDriverClass(r.DeviceClass)
-		if dt.Year() == 2006 && strings.Contains(strings.ToLower(r.Manufacturer), "microsoft") && !isKey {
-			continue
-		}
-
-		ageDays := int(now.Sub(dt).Hours() / 24)
-		if ageDays < 0 {
-			ageDays = 0
-		}
-
-		status := "ok"
-		statusLabel := "Al día"
-		if ageDays >= 1095 { // >= 3 years
-			status = "obsolete"
-			statusLabel = "Muy obsoleto"
-			veryObs++
-		} else if ageDays >= 545 { // >= 1.5 years
-			status = "aging"
-			statusLabel = "Antiguo"
-			aging++
-		}
-
-		vendorURL, vendorLabel := resolveManufacturerDriverURL(strings.TrimSpace(r.Manufacturer), name)
-
-		items = append(items, DriverInfo{
-			DeviceName:   name,
-			DeviceClass:  r.DeviceClass,
-			ClassLabel:   classLabel,
-			Manufacturer: strings.TrimSpace(r.Manufacturer),
-			Version:      strings.TrimSpace(r.DriverVersion),
-			Date:         r.DriverDate,
-			AgeDays:      ageDays,
-			AgeLabel:     formatAgeDays(ageDays),
-			Status:       status,
-			StatusLabel:  statusLabel,
-			IsKeyDevice:  isKey,
-			VendorURL:    vendorURL,
-			VendorLabel:  vendorLabel,
-		})
-	}
-
-	// Local driver audit returns immediately without waiting on online Windows Update servers.
-	// Online driver updates are fetched asynchronously by CheckWindowsDriverUpdates().
-	var pendingUpdates []WindowsUpdateDriver
-	var unmatched []WindowsUpdateDriver
-
-	// Sort: updates available first, then key hardware, then oldest/most obsolete
-	statusRank := func(s string) int {
-		switch s {
-		case "obsolete":
-			return 0
-		case "aging":
-			return 1
-		default:
-			return 2
-		}
-	}
-
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].UpdateAvailable != items[j].UpdateAvailable {
-			return items[i].UpdateAvailable
-		}
-		if items[i].IsKeyDevice != items[j].IsKeyDevice {
-			return items[i].IsKeyDevice
-		}
-		ri, rj := statusRank(items[i].Status), statusRank(items[j].Status)
-		if ri != rj {
-			return ri < rj
-		}
-		return items[i].AgeDays > items[j].AgeDays
-	})
-
-	// Group by hardware category (Gráficos, Red, Audio, Bluetooth, Almacenamiento, USB, etc.)
-	groupMap := make(map[string]*HardwareDriverGroup)
-	var groupOrder []string
-	for _, it := range items {
-		gid := strings.ToLower(it.ClassLabel)
-		g, ok := groupMap[gid]
-		if !ok {
-			g = &HardwareDriverGroup{
-				ClassID:    gid,
-				ClassLabel: it.ClassLabel,
-				IsKeyGroup: it.IsKeyDevice,
+	readBuf := make([]byte, 512)
+	for {
+		n, rErr := stdoutPipe.Read(readBuf)
+		if n > 0 {
+			chunk := readBuf[:n]
+			fullLog.Write(chunk)
+			for _, b := range chunk {
+				if b == '\r' || b == '\n' {
+					seg := lineBuf.String()
+					lineBuf.Reset()
+					if ph, p, dl, ok := parseWingetProgressLine(seg); ok {
+						if p > curPct {
+							curPct = p
+						}
+						curPhase = ph
+						if dl != "" {
+							curDL = dl
+						}
+						if time.Since(lastEmit) >= 120*time.Millisecond || ph == "installing" || ph == "verifying" || ph == "done" {
+							lastEmit = time.Now()
+							emit(curPhase, curPct, curDL, "", false, false)
+						}
+					}
+				} else {
+					lineBuf.WriteByte(b)
+				}
 			}
-			groupMap[gid] = g
-			groupOrder = append(groupOrder, gid)
 		}
-		g.Drivers = append(g.Drivers, it)
-		if it.UpdateAvailable {
-			g.UpdatesCount++
-		}
-		if it.Status == "obsolete" {
-			g.ObsoleteCount++
+		if rErr != nil {
+			if rErr != io.EOF {
+				_ = rErr
+			}
+			break
 		}
 	}
 
-	groups := make([]HardwareDriverGroup, 0, len(groupOrder))
-	for _, gid := range groupOrder {
-		groups = append(groups, *groupMap[gid])
-	}
-	sort.Slice(groups, func(i, j int) bool {
-		if (groups[i].UpdatesCount > 0) != (groups[j].UpdatesCount > 0) {
-			return groups[i].UpdatesCount > 0
-		}
-		if groups[i].IsKeyGroup != groups[j].IsKeyGroup {
-			return groups[i].IsKeyGroup
-		}
-		if groups[i].ObsoleteCount != groups[j].ObsoleteCount {
-			return groups[i].ObsoleteCount > groups[j].ObsoleteCount
-		}
-		return groups[i].ClassLabel < groups[j].ClassLabel
-	})
+	waitErr := cmd.Wait()
+	outStr := fullLog.String()
 
-	return &DriverScanResult{
-		TotalDrivers:      len(items),
-		VeryObsoleteCount: veryObs,
-		AgingCount:        aging,
-		PendingUpdates:    len(pendingUpdates),
-		ElapsedMs:         time.Since(start).Milliseconds(),
-		Items:             items,
-		Groups:            groups,
-		UnmatchedUpdates:  unmatched,
-	}, nil
-}
-
-// CheckWindowsDriverUpdates queries the official Windows Update COM API for pending driver updates.
-func CheckWindowsDriverUpdates(ctx context.Context) (*DriverUpdateCheckResult, error) {
-	start := time.Now()
-
-	runCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-
-	psScript := `
-$ErrorActionPreference = 'Stop'
-$session = New-Object -ComObject Microsoft.Update.Session
-$searcher = $session.CreateUpdateSearcher()
-$result = $searcher.Search("IsInstalled=0 and Type='Driver'")
-$list = @()
-foreach ($u in $result.Updates) {
-    $list += [PSCustomObject]@{
-        updateId = $u.Identity.UpdateID
-        title = $u.Title
-        description = $u.Description
-        driverClass = $u.DriverClass
-        driverModel = $u.DriverModel
-        sizeBytes = [int64]$u.MaxDownloadSize
-    }
-}
-$list | ConvertTo-Json -Compress
-`
-	cmd := hiddenCmd(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
-	var out bytes.Buffer
-	var errBuf bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
-		return &DriverUpdateCheckResult{
-			ElapsedMs: time.Since(start).Milliseconds(),
-			Error:     "No se pudo consultar Windows Update en este momento.",
-			Updates:   []WindowsUpdateDriver{},
-		}, nil
+	if ctx.Err() != nil {
+		emit("error", curPct, "", "Actualización detenida por el usuario.", true, false)
+		return &UpgradeResult{Success: false, Message: "Cancelado por el usuario."}
 	}
 
-	raw := strings.TrimSpace(out.String())
-	if raw == "" || raw == "null" {
-		return &DriverUpdateCheckResult{
-			ElapsedMs: time.Since(start).Milliseconds(),
-			Updates:   []WindowsUpdateDriver{},
-		}, nil
+	if waitErr == nil || isAlreadyUpToDateWinget(outStr) {
+		emit("done", 100, "", "Actualizado correctamente en segundo plano.", true, true)
+		return &UpgradeResult{Success: true, Message: "Actualizado correctamente."}
 	}
 
-	var updates []WindowsUpdateDriver
-	if strings.HasPrefix(raw, "[") {
-		_ = json.Unmarshal([]byte(raw), &updates)
-	} else {
-		var single WindowsUpdateDriver
-		if err := json.Unmarshal([]byte(raw), &single); err == nil && single.Title != "" {
-			updates = append(updates, single)
+	// Automatic silent UAC elevation fallback if package in Program Files required Administrator rights
+	if !isProcessElevated() && needsElevationFallback(outStr) {
+		emit("elevating", 82, "", "Requiere permiso de Administrador (UAC) para actualizar en Program Files...", false, false)
+		quotedArgs := make([]string, 0, len(args))
+		for _, a := range args {
+			quotedArgs = append(quotedArgs, "'"+strings.ReplaceAll(a, "'", "''")+"'")
+		}
+		tmpScript := filepath.Join(os.TempDir(), fmt.Sprintf("weight_wg_elev_%d.ps1", time.Now().UnixNano()))
+		psBody := fmt.Sprintf(`$p = Start-Process -FilePath '%s' -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList %s; exit $p.ExitCode`,
+			strings.ReplaceAll(wgPath, "'", "''"),
+			strings.Join(quotedArgs, ","),
+		)
+		_ = writeUTF8BOMFile(tmpScript, psBody)
+		elevCmd := hiddenCmd(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpScript)
+		elevErr := elevCmd.Run()
+		_ = os.Remove(tmpScript)
+		if elevErr == nil {
+			emit("done", 100, "", "Actualizado correctamente como Administrador.", true, true)
+			return &UpgradeResult{Success: true, Message: "Actualizado correctamente."}
 		}
 	}
 
-	return &DriverUpdateCheckResult{
-		AvailableCount: len(updates),
-		ElapsedMs:      time.Since(start).Milliseconds(),
-		Updates:        updates,
-	}, nil
-}
-
-// OpenWindowsUpdateDrivers opens the native Windows Update optional driver updates settings page.
-func OpenWindowsUpdateDrivers() error {
-	return exec.Command("cmd", "/c", "start", "", "ms-settings:windowsupdate-optionalupdates").Start()
-}
-
-func getTempDir() string {
-	return os.TempDir()
-}
-
-func writeUTF8File(path, content string) error {
-	// Write with UTF-8 BOM so Windows PowerShell 5.1 reads accented characters properly
-	bom := []byte{0xEF, 0xBB, 0xBF}
-	return os.WriteFile(path, append(bom, []byte(content)...), 0o600)
-}
-
-// InstallDriverUpdatesByIDs installs specific official signed hardware drivers by their UpdateID
-// (or all pending driver updates if updateIDs is empty) without opening the Windows Update app.
-func InstallDriverUpdatesByIDs(ctx context.Context, updateIDs []string, label string) (*UpgradeResult, error) {
-	quoted := make([]string, 0, len(updateIDs))
-	for _, id := range updateIDs {
-		clean := strings.ReplaceAll(strings.TrimSpace(id), "'", "")
-		if clean != "" {
-			quoted = append(quoted, "'"+clean+"'")
+	// Extract concise tail message on failure
+	cleanLines := strings.Split(strings.ReplaceAll(outStr, "\r", "\n"), "\n")
+	lastMeaningful := ""
+	for i := len(cleanLines) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(cleanLines[i])
+		if len(t) > 4 && strings.Trim(t, "-\\|/") != "" {
+			lastMeaningful = t
+			break
 		}
 	}
-	idArray := "@(" + strings.Join(quoted, ",") + ")"
-
-	psInner := fmt.Sprintf(`
-$targetIds = %s
-Write-Host "Preparando actualización oficial de hardware: %s" -ForegroundColor Cyan
-$session = New-Object -ComObject Microsoft.Update.Session
-$searcher = $session.CreateUpdateSearcher()
-$result = $searcher.Search("IsInstalled=0 and Type='Driver'")
-$toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
-foreach ($u in $result.Updates) {
-    if ($targetIds.Count -eq 0 -or ($targetIds -contains $u.Identity.UpdateID)) {
-        Write-Host (" -> " + $u.Title) -ForegroundColor Yellow
-        if ($u.EulaAccepted -eq $false) { $u.AcceptEula() }
-        [void]$toInstall.Add($u)
-    }
-}
-if ($toInstall.Count -eq 0) {
-    Write-Host "Este hardware ya está al día." -ForegroundColor Green
-    Start-Sleep -Seconds 2
-    exit 0
-}
-Write-Host "Descargando driver(s) firmado(s)..." -ForegroundColor Cyan
-$downloader = $session.CreateUpdateDownloader()
-$downloader.Updates = $toInstall
-[void]$downloader.Download()
-Write-Host "Instalando..." -ForegroundColor Cyan
-$installer = $session.CreateUpdateInstaller()
-$installer.Updates = $toInstall
-$instRes = $installer.Install()
-Write-Host ("Finalizado. Resultado: " + $instRes.ResultCode + " | Reinicio requerido: " + $instRes.RebootRequired) -ForegroundColor Green
-Read-Host "Presiona Enter para cerrar"
-`, idArray, strings.ReplaceAll(label, `"`, `'`))
-
-	scriptPath := fmt.Sprintf(`%s\weight_driver_install.ps1`, strings.TrimRight(getTempDir(), `\`))
-	if err := writeUTF8File(scriptPath, psInner); err != nil {
-		return &UpgradeResult{Success: false, Message: err.Error()}, nil
+	if len(lastMeaningful) > 160 {
+		lastMeaningful = lastMeaningful[:160] + "..."
+	}
+	if lastMeaningful == "" {
+		lastMeaningful = "El instalador requiere cerrar la aplicación abierta antes de actualizar."
 	}
 
-	launch := fmt.Sprintf(`Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','%s'`, strings.ReplaceAll(scriptPath, "'", "''"))
-	cmd := hiddenCmd(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", launch)
-	if err := cmd.Run(); err != nil {
-		return &UpgradeResult{
-			Success: false,
-			Message: "No se pudo iniciar la instalación (requiere permisos de administrador).",
-		}, nil
-	}
+	emit("error", 100, "", lastMeaningful, true, false)
 	return &UpgradeResult{
-		Success: true,
-		Message: fmt.Sprintf("Instalando actualización oficial para %s (acepta el aviso de administrador).", label),
-	}, nil
+		Success: false,
+		Message: lastMeaningful,
+	}
+}
+
+// UpgradeSoftwareByID upgrades a single software package silently in-app with streaming progress.
+func UpgradeSoftwareByID(ctx context.Context, id, name string, onProgress func(SoftwareUpgradeProgress)) (*UpgradeResult, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, errors.New("ID de paquete vacío")
+	}
+	if strings.TrimSpace(name) == "" {
+		name = id
+	}
+	res := runSilentWingetSingle(ctx, "upgrade", SoftwarePackageTarget{ID: id, Name: name}, 1, 1, onProgress)
+	return res, nil
+}
+
+// UpgradeSoftwareBatch runs a sequential silent in-app upgrade queue across multiple packages,
+// emitting per-package live progress and allowing clean cancellation.
+func UpgradeSoftwareBatch(ctx context.Context, targets []SoftwarePackageTarget, onProgress func(SoftwareUpgradeProgress)) (*SoftwareBatchResult, error) {
+	res := &SoftwareBatchResult{
+		TotalRequested: len(targets),
+		SucceededIDs:   []string{},
+	}
+	if len(targets) == 0 {
+		res.Message = "No hay aplicaciones seleccionadas para actualizar."
+		return res, nil
+	}
+
+	total := len(targets)
+	for i, pkg := range targets {
+		if ctx.Err() != nil {
+			res.Cancelled = true
+			break
+		}
+		one := runSilentWingetSingle(ctx, "upgrade", pkg, i+1, total, onProgress)
+		if one.Success {
+			res.SucceededCount++
+			res.SucceededIDs = append(res.SucceededIDs, pkg.ID)
+		} else {
+			if ctx.Err() != nil {
+				res.Cancelled = true
+				break
+			}
+			res.FailedCount++
+		}
+	}
+
+	if res.Cancelled {
+		res.Message = fmt.Sprintf("Cola detenida: %d de %d aplicaciones actualizadas antes de cancelar.", res.SucceededCount, total)
+	} else if res.FailedCount == 0 {
+		res.Message = fmt.Sprintf("¡Listo! Se actualizaron las %d aplicaciones directamente dentro de Weight.", res.SucceededCount)
+	} else {
+		res.Message = fmt.Sprintf("Completado: %d actualizadas correctamente, %d no pudieron completarse (cierra la app si está en uso).", res.SucceededCount, res.FailedCount)
+	}
+	return res, nil
+}
+
+// InstallOfficialVendorTool downloads and installs an official OEM driver utility silently inside Weight.
+func InstallOfficialVendorTool(ctx context.Context, wingetID string, onProgress func(SoftwareUpgradeProgress)) (*UpgradeResult, error) {
+	if strings.TrimSpace(wingetID) == "" {
+		return nil, errors.New("paquete no disponible")
+	}
+	res := runSilentWingetSingle(ctx, "install", SoftwarePackageTarget{ID: wingetID, Name: wingetID}, 1, 1, onProgress)
+	if res.Success {
+		res.Message = "Herramienta oficial instalada silenciosamente en tu equipo."
+	}
+	return res, nil
 }

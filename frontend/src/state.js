@@ -75,17 +75,32 @@ export const state = {
     swScanning: false,
     swResult: null,
     swError: '',
-    swUpgradingId: '', // '' | '__all__' | package id
+    swSelected: new Set(),
+    swItemStatus: {}, // pkgId -> SoftwareUpgradeProgress
+    swActiveProgress: null,
+    swBatchRunning: false,
+    swUpgradingId: '', // '' | '__queue__' | package id
     swToast: '',
 
     drvScanning: false,
     drvResult: null,
     drvError: '',
-    drvFilter: 'key', // 'key' | 'obsolete' | 'all'
+    drvViewMode: 'audit', // 'audit' | 'vendors' | 'store'
+    drvFilter: 'key', // 'key' | 'updates' | 'obsolete' | 'all'
+    drvQuery: '',
     drvExpanded: new Set(),
     drvCheckingOnline: false,
+    drvCreateRestorePoint: true,
+    drvInstallProgress: null, // live progress from "driver:install-progress"
+    drvRowStatus: {}, // targetId (updateId or shortHardwareId) -> DriverInstallProgress
+    drvToolBusy: '', // '' | 'backup' | 'restore_point' | 'inf' | 'rescan'
     drvToast: '',
     installingVendorId: '',
+
+    drvStoreLoading: false,
+    drvStoreCleaning: false,
+    drvStoreResult: null,
+    drvStoreSelected: new Set(),
 
     // Hardware, Live Processes & Local Ports
     hwSubTab: 'specs', // 'specs' | 'processes' | 'ports'

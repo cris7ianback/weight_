@@ -16,10 +16,11 @@ type App struct {
 	ctx             context.Context
 	initialScanPath string
 
-	mu         sync.Mutex
-	scanCancel context.CancelFunc
-	scanning   bool
-	lastResult *ScanResult
+	mu              sync.Mutex
+	scanCancel      context.CancelFunc
+	swUpgradeCancel context.CancelFunc
+	scanning        bool
+	lastResult      *ScanResult
 }
 
 // NewApp creates a new App application struct.
@@ -235,9 +236,9 @@ func (a *App) CheckAppUpdate() (*AppUpdateInfo, error) {
 	return CheckAppUpdate(a.ctx)
 }
 
-// InstallAppUpdate downloads and launches the latest Weight installer (or opens the release page).
-func (a *App) InstallAppUpdate(installerURL, releaseURL string) (*UpgradeResult, error) {
-	return InstallAppUpdate(a.ctx, installerURL, releaseURL)
+// InstallAppUpdate downloads and applies the latest Weight update silently in-place.
+func (a *App) InstallAppUpdate(installerURL, portableURL, releaseURL string) (*UpgradeResult, error) {
+	return InstallAppUpdate(a.ctx, installerURL, portableURL, releaseURL)
 }
 
 // CheckSoftware lists outdated and very obsolete installed software via winget.
@@ -245,14 +246,56 @@ func (a *App) CheckSoftware() (*SoftwareScanResult, error) {
 	return CheckSoftwareUpdates(a.ctx)
 }
 
-// UpgradeSoftware updates a single software package by its winget ID.
-func (a *App) UpgradeSoftware(id string) (*UpgradeResult, error) {
-	return UpgradeSoftwareByID(a.ctx, id)
+// UpgradeSoftware updates a single software package silently in-app and streams progress via "software:upgrade-progress".
+func (a *App) UpgradeSoftware(id, name string) (*UpgradeResult, error) {
+	a.mu.Lock()
+	if a.swUpgradeCancel != nil {
+		a.swUpgradeCancel()
+	}
+	uCtx, cancel := context.WithCancel(a.ctx)
+	a.swUpgradeCancel = cancel
+	a.mu.Unlock()
+
+	defer func() {
+		a.mu.Lock()
+		a.swUpgradeCancel = nil
+		a.mu.Unlock()
+	}()
+
+	return UpgradeSoftwareByID(uCtx, id, name, func(p SoftwareUpgradeProgress) {
+		runtime.EventsEmit(a.ctx, "software:upgrade-progress", p)
+	})
 }
 
-// UpgradeAllSoftware updates all upgradable software packages via winget.
-func (a *App) UpgradeAllSoftware() (*UpgradeResult, error) {
-	return UpgradeAllSoftwarePackages(a.ctx)
+// UpgradeSoftwareQueue updates selected (or all) software packages sequentially in-app with streaming progress.
+func (a *App) UpgradeSoftwareQueue(targets []SoftwarePackageTarget) (*SoftwareBatchResult, error) {
+	a.mu.Lock()
+	if a.swUpgradeCancel != nil {
+		a.swUpgradeCancel()
+	}
+	uCtx, cancel := context.WithCancel(a.ctx)
+	a.swUpgradeCancel = cancel
+	a.mu.Unlock()
+
+	defer func() {
+		a.mu.Lock()
+		a.swUpgradeCancel = nil
+		a.mu.Unlock()
+	}()
+
+	return UpgradeSoftwareBatch(uCtx, targets, func(p SoftwareUpgradeProgress) {
+		runtime.EventsEmit(a.ctx, "software:upgrade-progress", p)
+	})
+}
+
+// CancelSoftwareUpgrade stops an active in-app software upgrade or queue.
+func (a *App) CancelSoftwareUpgrade() {
+	a.mu.Lock()
+	cancel := a.swUpgradeCancel
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // CheckDrivers audits installed Windows drivers and flags outdated/obsolete ones by age.
@@ -263,6 +306,18 @@ func (a *App) CheckDrivers() (*DriverScanResult, error) {
 // CheckWindowsDriverUpdates queries Windows Update for official pending driver updates.
 func (a *App) CheckWindowsDriverUpdates() (*DriverUpdateCheckResult, error) {
 	return CheckWindowsDriverUpdates(a.ctx)
+}
+
+// SearchCatalogDrivers checks Microsoft Update Catalog directly by Hardware ID for newer WHQL .cab driver packages.
+func (a *App) SearchCatalogDrivers(problems []ProblemDevice, drivers []DriverInfo) map[string]CatalogDriverMatch {
+	return SearchCatalogUpdatesBatch(a.ctx, problems, drivers)
+}
+
+// UpdateSingleDeviceInApp searches Microsoft Update Catalog for a single device and downloads/installs it right inside Weight.
+func (a *App) UpdateSingleDeviceInApp(req SingleDeviceUpdateRequest) (*UpgradeResult, error) {
+	return SearchAndInstallDeviceDriverInApp(a.ctx, req, func(p DriverInstallProgress) {
+		runtime.EventsEmit(a.ctx, "driver:install-progress", p)
+	})
 }
 
 // OpenWindowsDriverSettings opens Windows Update optional driver updates settings.
@@ -277,7 +332,78 @@ func (a *App) InstallWindowsDriverUpdates() (*UpgradeResult, error) {
 
 // InstallDriversByIDs installs specific hardware driver updates by their UpdateIDs.
 func (a *App) InstallDriversByIDs(updateIDs []string, label string) (*UpgradeResult, error) {
-	return InstallDriverUpdatesByIDs(a.ctx, updateIDs, label)
+	return InstallDriversWithProgress(a.ctx, DriverInstallRequest{
+		UpdateIDs:          updateIDs,
+		Label:              label,
+		CreateRestorePoint: false,
+	}, func(p DriverInstallProgress) {
+		runtime.EventsEmit(a.ctx, "driver:install-progress", p)
+	})
+}
+
+// InstallDriversAdvanced installs official WHQL drivers with live progress events and optional Restore Point.
+func (a *App) InstallDriversAdvanced(req DriverInstallRequest) (*UpgradeResult, error) {
+	return InstallDriversWithProgress(a.ctx, req, func(p DriverInstallProgress) {
+		runtime.EventsEmit(a.ctx, "driver:install-progress", p)
+	})
+}
+
+// CreateDriverRestorePoint creates an official Windows System Restore Point manually.
+func (a *App) CreateDriverRestorePoint() (*UpgradeResult, error) {
+	return CreateSystemRestorePoint(a.ctx)
+}
+
+// BackupDrivers opens a folder chooser and exports all third-party installed Windows drivers to that folder.
+func (a *App) BackupDrivers() (*UpgradeResult, error) {
+	dest, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Elige dónde guardar la copia de seguridad de tus drivers",
+	})
+	if err != nil || dest == "" {
+		return &UpgradeResult{Success: false, Message: ""}, nil
+	}
+	return BackupInstalledDrivers(a.ctx, dest)
+}
+
+// InstallDriverInfFolder opens a folder chooser and installs .inf driver packages inside it via pnputil.
+func (a *App) InstallDriverInfFolder() (*UpgradeResult, error) {
+	src, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Selecciona la carpeta que contiene el driver (.inf)",
+	})
+	if err != nil || src == "" {
+		return &UpgradeResult{Success: false, Message: ""}, nil
+	}
+	return InstallDriverFromFolder(a.ctx, src)
+}
+
+// RescanHardware triggers Windows PnP hardware re-enumeration (pnputil /scan-devices).
+func (a *App) RescanHardware() (*UpgradeResult, error) {
+	return RescanPnPHardware(a.ctx)
+}
+
+// OpenDeviceManager opens Windows Device Manager (devmgmt.msc).
+func (a *App) OpenDeviceManager() error {
+	return OpenDeviceManager()
+}
+
+// AnalyzeDriverStore inspects third-party oemXX.inf packages in DriverStore and finds old unused ones.
+func (a *App) AnalyzeDriverStore() (*DriverStoreReport, error) {
+	return AnalyzeDriverStore(a.ctx)
+}
+
+// CleanDriverStorePackages safely deletes selected unused oemXX.inf packages from DriverStore.
+func (a *App) CleanDriverStorePackages(publishedNames []string) (*UpgradeResult, error) {
+	return RemoveDriverStorePackages(a.ctx, publishedNames)
+}
+
+// LaunchLocalTool opens an installed OEM tool executable or official URL.
+func (a *App) LaunchLocalTool(target string) error {
+	if target == "" {
+		return errors.New("ruta vacía")
+	}
+	if len(target) > 8 && (target[:8] == "https://" || target[:7] == "http://") {
+		return OpenURLInBrowser(target)
+	}
+	return exec.Command(target).Start()
 }
 
 // GetHardware collects complete hardware specifications for the local PC.
@@ -290,9 +416,11 @@ func (a *App) OpenURL(rawURL string) error {
 	return OpenURLInBrowser(rawURL)
 }
 
-// InstallManufacturerUpdater installs or updates an official OEM driver assistant via winget.
+// InstallManufacturerUpdater installs or updates an official OEM driver assistant silently via winget.
 func (a *App) InstallManufacturerUpdater(wingetID string) (*UpgradeResult, error) {
-	return InstallOfficialVendorTool(a.ctx, wingetID)
+	return InstallOfficialVendorTool(a.ctx, wingetID, func(p SoftwareUpgradeProgress) {
+		runtime.EventsEmit(a.ctx, "software:upgrade-progress", p)
+	})
 }
 
 // GetInstalledApps returns all uninstallable Windows programs sorted by size (<15ms native registry).

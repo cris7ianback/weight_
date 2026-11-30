@@ -21,7 +21,7 @@ import (
 )
 
 // AppVersion is the current semantic version of Weight.
-const AppVersion = "1.2.0"
+const AppVersion = "1.3.0"
 
 // DependencyStatus represents the installation state of a required or optional runtime/tool.
 type DependencyStatus struct {
@@ -624,46 +624,84 @@ func CheckAppUpdate(ctx context.Context) (*AppUpdateInfo, error) {
 	return info, nil
 }
 
-// InstallAppUpdate downloads and launches the latest Weight installer (or opens the release page).
-func InstallAppUpdate(ctx context.Context, installerURL, releaseURL string) (*UpgradeResult, error) {
-	if strings.TrimSpace(installerURL) == "" {
-		target := releaseURL
-		if target == "" {
-			target = "https://github.com/cris7ianback/weight_/releases/latest"
-		}
-		_ = OpenURLInBrowser(target)
-		return &UpgradeResult{
-			Success: true,
-			Message: "Se abrió la página de descarga oficial de la nueva versión en tu navegador.",
-		}, nil
-	}
-
+// InstallAppUpdate downloads and applies the latest Weight update silently in-place and relaunches Weight.
+func InstallAppUpdate(ctx context.Context, installerURL, portableURL, releaseURL string) (*UpgradeResult, error) {
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 
-	installerPath, err := downloadToTempFile(runCtx, installerURL, "weight-update-installer.exe")
-	if err != nil {
+	exePath, _ := os.Executable()
+	exePath, _ = filepath.Abs(exePath)
+	inProgramFiles := strings.Contains(strings.ToLower(exePath), `\program files`)
+
+	// Case 1: Portable in-place silent binary swap & automatic relaunch (zero external installer wizard!)
+	if !inProgramFiles && strings.TrimSpace(portableURL) != "" && exePath != "" {
+		newBinPath, err := downloadToTempFile(runCtx, portableURL, "weight_portable_update.exe")
+		if err == nil {
+			swapScript := filepath.Join(os.TempDir(), "weight_self_swap.ps1")
+			psBody := fmt.Sprintf(`
+Start-Sleep -Milliseconds 650
+for ($i = 0; $i -lt 15; $i++) {
+    try {
+        Copy-Item -LiteralPath '%s' -Destination '%s' -Force -ErrorAction Stop
+        Remove-Item -LiteralPath '%s' -Force -ErrorAction SilentlyContinue
+        Start-Process -FilePath '%s'
+        exit 0
+    } catch {
+        Start-Sleep -Milliseconds 350
+    }
+}
+`, strings.ReplaceAll(newBinPath, "'", "''"), strings.ReplaceAll(exePath, "'", "''"), strings.ReplaceAll(newBinPath, "'", "''"), strings.ReplaceAll(exePath, "'", "''"))
+			_ = writeUTF8BOMFile(swapScript, psBody)
+			if err := hiddenCmd(context.Background(), "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", swapScript).Start(); err == nil {
+				go func() {
+					time.Sleep(350 * time.Millisecond)
+					os.Exit(0)
+				}()
+				return &UpgradeResult{
+					Success: true,
+					Message: "Actualización descargada. Reiniciando Weight con la nueva versión...",
+				}, nil
+			}
+		}
+	}
+
+	// Case 2: Silent NSIS installer (/S) + automatic relaunch
+	if strings.TrimSpace(installerURL) != "" {
+		installerPath, err := downloadToTempFile(runCtx, installerURL, "weight-update-installer.exe")
+		if err != nil {
+			return &UpgradeResult{
+				Success: false,
+				Message: "No se pudo descargar el actualizador: " + err.Error(),
+			}, nil
+		}
+		updScript := filepath.Join(os.TempDir(), "weight_nsis_silent.ps1")
+		psBody := fmt.Sprintf(`
+Start-Sleep -Milliseconds 500
+Start-Process -FilePath '%s' -Verb RunAs -ArgumentList '/S' -Wait
+Remove-Item -LiteralPath '%s' -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath '%s') { Start-Process -FilePath '%s' }
+`, strings.ReplaceAll(installerPath, "'", "''"), strings.ReplaceAll(installerPath, "'", "''"), strings.ReplaceAll(exePath, "'", "''"), strings.ReplaceAll(exePath, "'", "''"))
+		_ = writeUTF8BOMFile(updScript, psBody)
+		if err := hiddenCmd(context.Background(), "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", updScript).Start(); err != nil {
+			return &UpgradeResult{Success: false, Message: "No se pudo aplicar el actualizador: " + err.Error()}, nil
+		}
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			os.Exit(0)
+		}()
 		return &UpgradeResult{
-			Success: false,
-			Message: "No se pudo descargar el actualizador: " + err.Error(),
+			Success: true,
+			Message: "Aplicando actualización silenciosa y reiniciando Weight...",
 		}, nil
 	}
 
-	cmd := exec.Command(installerPath)
-	if err := cmd.Start(); err != nil {
-		return &UpgradeResult{
-			Success: false,
-			Message: "No se pudo iniciar el instalador: " + err.Error(),
-		}, nil
+	target := releaseURL
+	if target == "" {
+		target = "https://github.com/cris7ianback/weight_/releases/latest"
 	}
-
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		os.Exit(0)
-	}()
-
+	_ = OpenURLInBrowser(target)
 	return &UpgradeResult{
 		Success: true,
-		Message: "Iniciando instalador de actualización...",
+		Message: "Se abrió la página oficial de la nueva versión.",
 	}, nil
 }

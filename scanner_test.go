@@ -294,3 +294,47 @@ func TestScanDevProjectsAndPorts(t *testing.T) {
 		t.Fatalf("GetListeningPorts failed: %v", err)
 	}
 }
+
+
+func TestDriverHardwareIDAndPnPHelpers(t *testing.T) {
+	short := extractShortHardwareID(`PCI\VEN_10DE&DEV_2504&SUBSYS_88161043&REV_A1`)
+	if short != `PCI\VEN_10DE&DEV_2504` {
+		t.Fatalf("expected PCI\\VEN_10DE&DEV_2504, got %s", short)
+	}
+	usbShort := extractShortHardwareID(`USB\VID_8087&PID_0026&REV_0002`)
+	if usbShort != `USB\VID_8087&PID_0026` {
+		t.Fatalf("expected USB\\VID_8087&PID_0026, got %s", usbShort)
+	}
+	if decodeHardwareVendorByID(short) != "NVIDIA" {
+		t.Fatalf("expected NVIDIA vendor decode, got %s", decodeHardwareVendorByID(short))
+	}
+	if decodeHardwareVendorByID(usbShort) != "Intel" {
+		t.Fatalf("expected Intel vendor decode, got %s", decodeHardwareVendorByID(usbShort))
+	}
+	errTitle, _ := describePnPErrorCode(28)
+	if errTitle == "" {
+		t.Fatal("expected non-empty error title for Code 28")
+	}
+	catURL := buildMicrosoftCatalogURL(short, "GeForce RTX")
+	if catURL == "" {
+		t.Fatal("expected valid Microsoft Update Catalog URL")
+	}
+}
+
+
+func TestParseWingetProgressLine(t *testing.T) {
+	ph, pct, dl, ok := parseWingetProgressLine("  ██████████░░░░░░░░░░  14.2 MB / 28.4 MB")
+	if !ok || ph != "downloading" || dl != "14.2 MB / 28.4 MB" || pct < 35 || pct > 45 {
+		t.Fatalf("unexpected download progress parse: ok=%v ph=%s pct=%d dl=%s", ok, ph, pct, dl)
+	}
+
+	ph2, pct2, _, ok2 := parseWingetProgressLine("Iniciando instalación de paquete...")
+	if !ok2 || ph2 != "installing" || pct2 != 84 {
+		t.Fatalf("unexpected Spanish install phase parse: ok=%v ph=%s pct=%d", ok2, ph2, pct2)
+	}
+
+	ph3, pct3, _, ok3 := parseWingetProgressLine("Successfully installed")
+	if !ok3 || ph3 != "done" || pct3 != 100 {
+		t.Fatalf("unexpected done phase parse: ok=%v ph=%s pct=%d", ok3, ph3, pct3)
+	}
+}

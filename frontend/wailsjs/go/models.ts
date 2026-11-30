@@ -323,19 +323,32 @@ export namespace main {
 	    deviceClass: string;
 	    classLabel: string;
 	    manufacturer: string;
+	    providerName: string;
 	    version: string;
 	    date: string;
 	    ageDays: number;
 	    ageLabel: string;
+	    hardwareId: string;
+	    shortHardwareId: string;
+	    infName: string;
+	    isSigned: boolean;
+	    signer: string;
+	    isInboxDriver: boolean;
+	    isPhysical: boolean;
 	    status: string;
 	    statusLabel: string;
 	    isKeyDevice: boolean;
+	    catalogUrl: string;
 	    vendorUrl: string;
 	    vendorLabel: string;
 	    updateAvailable: boolean;
 	    updateId: string;
+	    updateSource: string;
 	    updateTitle: string;
+	    updateVersion: string;
+	    updateVersionDate: string;
 	    updateSize: number;
+	    rebootRequired: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DriverInfo(source);
@@ -347,19 +360,48 @@ export namespace main {
 	        this.deviceClass = source["deviceClass"];
 	        this.classLabel = source["classLabel"];
 	        this.manufacturer = source["manufacturer"];
+	        this.providerName = source["providerName"];
 	        this.version = source["version"];
 	        this.date = source["date"];
 	        this.ageDays = source["ageDays"];
 	        this.ageLabel = source["ageLabel"];
+	        this.hardwareId = source["hardwareId"];
+	        this.shortHardwareId = source["shortHardwareId"];
+	        this.infName = source["infName"];
+	        this.isSigned = source["isSigned"];
+	        this.signer = source["signer"];
+	        this.isInboxDriver = source["isInboxDriver"];
+	        this.isPhysical = source["isPhysical"];
 	        this.status = source["status"];
 	        this.statusLabel = source["statusLabel"];
 	        this.isKeyDevice = source["isKeyDevice"];
+	        this.catalogUrl = source["catalogUrl"];
 	        this.vendorUrl = source["vendorUrl"];
 	        this.vendorLabel = source["vendorLabel"];
 	        this.updateAvailable = source["updateAvailable"];
 	        this.updateId = source["updateId"];
+	        this.updateSource = source["updateSource"];
 	        this.updateTitle = source["updateTitle"];
+	        this.updateVersion = source["updateVersion"];
+	        this.updateVersionDate = source["updateVersionDate"];
 	        this.updateSize = source["updateSize"];
+	        this.rebootRequired = source["rebootRequired"];
+	    }
+	}
+	export class DriverInstallRequest {
+	    updateIds: string[];
+	    label: string;
+	    createRestorePoint: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverInstallRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.updateIds = source["updateIds"];
+	        this.label = source["label"];
+	        this.createRestorePoint = source["createRestorePoint"];
 	    }
 	}
 	export class WindowsUpdateDriver {
@@ -368,6 +410,12 @@ export namespace main {
 	    description: string;
 	    driverClass: string;
 	    driverModel: string;
+	    driverHardwareId: string;
+	    shortHardwareId: string;
+	    driverManufacturer: string;
+	    driverVerDate: string;
+	    isMandatory: boolean;
+	    rebootRequired: boolean;
 	    sizeBytes: number;
 	
 	    static createFrom(source: any = {}) {
@@ -381,6 +429,12 @@ export namespace main {
 	        this.description = source["description"];
 	        this.driverClass = source["driverClass"];
 	        this.driverModel = source["driverModel"];
+	        this.driverHardwareId = source["driverHardwareId"];
+	        this.shortHardwareId = source["shortHardwareId"];
+	        this.driverManufacturer = source["driverManufacturer"];
+	        this.driverVerDate = source["driverVerDate"];
+	        this.isMandatory = source["isMandatory"];
+	        this.rebootRequired = source["rebootRequired"];
 	        this.sizeBytes = source["sizeBytes"];
 	    }
 	}
@@ -424,12 +478,61 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ProblemDevice {
+	    name: string;
+	    classLabel: string;
+	    manufacturer: string;
+	    detectedVendor: string;
+	    hardwareId: string;
+	    shortHardwareId: string;
+	    errorCode: number;
+	    errorTitle: string;
+	    errorSolution: string;
+	    catalogUrl: string;
+	    vendorUrl: string;
+	    vendorLabel: string;
+	    updateAvailable: boolean;
+	    updateId: string;
+	    updateSource: string;
+	    updateTitle: string;
+	    updateVersion: string;
+	    updateSize: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProblemDevice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.classLabel = source["classLabel"];
+	        this.manufacturer = source["manufacturer"];
+	        this.detectedVendor = source["detectedVendor"];
+	        this.hardwareId = source["hardwareId"];
+	        this.shortHardwareId = source["shortHardwareId"];
+	        this.errorCode = source["errorCode"];
+	        this.errorTitle = source["errorTitle"];
+	        this.errorSolution = source["errorSolution"];
+	        this.catalogUrl = source["catalogUrl"];
+	        this.vendorUrl = source["vendorUrl"];
+	        this.vendorLabel = source["vendorLabel"];
+	        this.updateAvailable = source["updateAvailable"];
+	        this.updateId = source["updateId"];
+	        this.updateSource = source["updateSource"];
+	        this.updateTitle = source["updateTitle"];
+	        this.updateVersion = source["updateVersion"];
+	        this.updateSize = source["updateSize"];
+	    }
+	}
 	export class DriverScanResult {
 	    totalDrivers: number;
+	    problemCount: number;
 	    veryObsoleteCount: number;
 	    agingCount: number;
+	    unsignedCount: number;
 	    pendingUpdates: number;
 	    elapsedMs: number;
+	    problemDevices: ProblemDevice[];
 	    items: DriverInfo[];
 	    groups: HardwareDriverGroup[];
 	    unmatchedUpdates: WindowsUpdateDriver[];
@@ -441,13 +544,80 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.totalDrivers = source["totalDrivers"];
+	        this.problemCount = source["problemCount"];
 	        this.veryObsoleteCount = source["veryObsoleteCount"];
 	        this.agingCount = source["agingCount"];
+	        this.unsignedCount = source["unsignedCount"];
 	        this.pendingUpdates = source["pendingUpdates"];
 	        this.elapsedMs = source["elapsedMs"];
+	        this.problemDevices = this.convertValues(source["problemDevices"], ProblemDevice);
 	        this.items = this.convertValues(source["items"], DriverInfo);
 	        this.groups = this.convertValues(source["groups"], HardwareDriverGroup);
 	        this.unmatchedUpdates = this.convertValues(source["unmatchedUpdates"], WindowsUpdateDriver);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DriverStorePackage {
+	    publishedName: string;
+	    originalName: string;
+	    provider: string;
+	    className: string;
+	    version: string;
+	    date: string;
+	    sizeBytes: number;
+	    inUse: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverStorePackage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.publishedName = source["publishedName"];
+	        this.originalName = source["originalName"];
+	        this.provider = source["provider"];
+	        this.className = source["className"];
+	        this.version = source["version"];
+	        this.date = source["date"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.inUse = source["inUse"];
+	    }
+	}
+	export class DriverStoreReport {
+	    totalPackages: number;
+	    unusedPackages: number;
+	    reclaimableBytes: number;
+	    elapsedMs: number;
+	    items: DriverStorePackage[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DriverStoreReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalPackages = source["totalPackages"];
+	        this.unusedPackages = source["unusedPackages"];
+	        this.reclaimableBytes = source["reclaimableBytes"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.items = this.convertValues(source["items"], DriverStorePackage);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -952,6 +1122,8 @@ export namespace main {
 	    wingetId: string;
 	    officialUrl: string;
 	    matchedFor: string;
+	    isInstalled: boolean;
+	    launchCmd: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ManufacturerUpdater(source);
@@ -965,6 +1137,8 @@ export namespace main {
 	        this.wingetId = source["wingetId"];
 	        this.officialUrl = source["officialUrl"];
 	        this.matchedFor = source["matchedFor"];
+	        this.isInstalled = source["isInstalled"];
+	        this.launchCmd = source["launchCmd"];
 	    }
 	}
 	export class MotherboardInfo {
@@ -1055,6 +1229,7 @@ export namespace main {
 		    return a;
 		}
 	}
+	
 	export class ProcessInfo {
 	    pid: number;
 	    name: string;
@@ -1184,6 +1359,66 @@ export namespace main {
 	        this.manufacturer = source["manufacturer"];
 	        this.partNumber = source["partNumber"];
 	        this.slot = source["slot"];
+	    }
+	}
+	export class SingleDeviceUpdateRequest {
+	    hardwareId: string;
+	    shortHardwareId: string;
+	    deviceName: string;
+	    currentVersion: string;
+	    currentDate: string;
+	    forceReinstall: boolean;
+	    createRestorePoint: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SingleDeviceUpdateRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hardwareId = source["hardwareId"];
+	        this.shortHardwareId = source["shortHardwareId"];
+	        this.deviceName = source["deviceName"];
+	        this.currentVersion = source["currentVersion"];
+	        this.currentDate = source["currentDate"];
+	        this.forceReinstall = source["forceReinstall"];
+	        this.createRestorePoint = source["createRestorePoint"];
+	    }
+	}
+	export class SoftwareBatchResult {
+	    totalRequested: number;
+	    succeededCount: number;
+	    failedCount: number;
+	    cancelled: boolean;
+	    succeededIds: string[];
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SoftwareBatchResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalRequested = source["totalRequested"];
+	        this.succeededCount = source["succeededCount"];
+	        this.failedCount = source["failedCount"];
+	        this.cancelled = source["cancelled"];
+	        this.succeededIds = source["succeededIds"];
+	        this.message = source["message"];
+	    }
+	}
+	export class SoftwarePackageTarget {
+	    id: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SoftwarePackageTarget(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
 	    }
 	}
 	export class SoftwareUpdate {

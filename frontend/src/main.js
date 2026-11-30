@@ -46,6 +46,7 @@ import {
 import {
     runSoftwareCheck,
     runDriversCheck,
+    runDriverStoreScan,
     renderUpdatesMain,
     bindUpdatesEvents,
 } from './views/updates';
@@ -207,6 +208,7 @@ function render() {
         'apps-search-input',
         'proc-search-input',
         'ports-search-input',
+        'drv-search-input',
     ]);
     const activeInputId = activeEl && preserveIds.has(activeEl.id) ? activeEl.id : '';
     const selStart = activeInputId ? activeEl.selectionStart : 0;
@@ -309,6 +311,7 @@ function bindGlobalAndViewEvents() {
     if (rescanUpdatesBtn) {
         rescanUpdatesBtn.addEventListener('click', () => {
             if (state.updatesSubTab === 'software') runSoftwareCheck();
+            else if (state.drvViewMode === 'store') runDriverStoreScan();
             else runDriversCheck();
         });
     }
@@ -412,6 +415,28 @@ EventsOn('scan:error', (errMsg) => {
     state.progress = null;
     state.error = errMsg;
     render();
+});
+
+EventsOn('driver:install-progress', (prog) => {
+    state.drvInstallProgress = prog;
+    if (prog && prog.targetId) {
+        state.drvRowStatus[prog.targetId] = prog;
+    }
+    if (state.activeTab === 'updates' && state.updatesSubTab === 'drivers') {
+        render();
+    }
+});
+
+EventsOn('software:upgrade-progress', (prog) => {
+    if (!prog || !prog.id) return;
+    state.swActiveProgress = prog;
+    state.swItemStatus[prog.id] = prog;
+    if (prog.done && prog.success) {
+        state.swSelected.delete(prog.id);
+    }
+    if (state.activeTab === 'updates') {
+        render();
+    }
 });
 
 // Initial bootstrap
