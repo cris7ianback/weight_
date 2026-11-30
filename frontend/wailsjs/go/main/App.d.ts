@@ -42,7 +42,7 @@ export function StartScan(arg1:string):Promise<void>;
 
 export function TrashFiles(arg1:Array<string>):Promise<main.CleanResult>;
 
-export function UninstallApp(arg1:string):Promise<main.UpgradeResult>;
+export function UninstallApp(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.UpgradeResult>;
 
 export function UpgradeAllSoftware():Promise<main.UpgradeResult>;
 

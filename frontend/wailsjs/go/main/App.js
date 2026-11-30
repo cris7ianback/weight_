@@ -82,8 +82,8 @@ export function TrashFiles(arg1) {
   return window['go']['main']['App']['TrashFiles'](arg1);
 }
 
-export function UninstallApp(arg1) {
-  return window['go']['main']['App']['UninstallApp'](arg1);
+export function UninstallApp(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UninstallApp'](arg1, arg2, arg3, arg4);
 }
 
 export function UpgradeAllSoftware() {

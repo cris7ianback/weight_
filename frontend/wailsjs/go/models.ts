@@ -564,6 +564,8 @@ export namespace main {
 	    installDate: string;
 	    installLocation: string;
 	    uninstallString: string;
+	    quietUninstallString: string;
+	    isUserScoped: boolean;
 	    icon: string;
 	
 	    static createFrom(source: any = {}) {
@@ -580,6 +582,8 @@ export namespace main {
 	        this.installDate = source["installDate"];
 	        this.installLocation = source["installLocation"];
 	        this.uninstallString = source["uninstallString"];
+	        this.quietUninstallString = source["quietUninstallString"];
+	        this.isUserScoped = source["isUserScoped"];
 	        this.icon = source["icon"];
 	    }
 	}

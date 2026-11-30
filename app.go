@@ -211,7 +211,7 @@ func (a *App) GetInstalledApps() (*InstalledAppsResult, error) {
 	return ListInstalledApps(a.ctx)
 }
 
-// UninstallApp launches the native Windows uninstaller for a program.
-func (a *App) UninstallApp(uninstallString string) (*UpgradeResult, error) {
-	return RunAppUninstaller(a.ctx, uninstallString)
+// UninstallApp runs automatic silent uninstallation for a program and waits for completion.
+func (a *App) UninstallApp(appName, quietUninstallString, uninstallString string, isUserScoped bool) (*UpgradeResult, error) {
+	return RunAppUninstaller(a.ctx, appName, quietUninstallString, uninstallString, isUserScoped)
 }

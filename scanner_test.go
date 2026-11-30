@@ -193,6 +193,14 @@ func TestNormalizeUninstallCommand(t *testing.T) {
 	if got != want {
 		t.Fatalf("expected %q, got %q", want, got)
 	}
+	silentMSI := buildSilentUninstallCommand("", "MsiExec.exe /I{12345678-ABCD-1234-ABCD-1234567890AB}")
+	if silentMSI != "MsiExec.exe /X{12345678-ABCD-1234-ABCD-1234567890AB} /qn /norestart" {
+		t.Fatalf("unexpected silent MSI: %q", silentMSI)
+	}
+	silentInno := buildSilentUninstallCommand("", `"C:\Program Files\App\unins000.exe"`)
+	if silentInno != `"C:\Program Files\App\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` {
+		t.Fatalf("unexpected silent Inno: %q", silentInno)
+	}
 	if formatInstallDate("20261129") != "2026-11-29" {
 		t.Fatalf("unexpected formatted date: %s", formatInstallDate("20261129"))
 	}

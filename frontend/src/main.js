@@ -90,7 +90,8 @@ const state = {
     appsQuery: '',
     appsSort: 'size', // 'size' | 'name' | 'date'
     appsToast: '',
-    appConfirmTarget: null, // { name, uninstallString }
+    appsUninstallingId: '',
+    appConfirmTarget: null, // full app object
 };
 
 function formatBytes(bytes) {
@@ -580,17 +581,28 @@ async function runAppsCheck() {
 
 async function executeUninstallApp() {
     const target = state.appConfirmTarget;
-    if (!target) return;
+    if (!target || state.appsUninstallingId) return;
     state.appConfirmTarget = null;
+    state.appsUninstallingId = target.id;
     state.appsToast = '';
     render();
     try {
-        const res = await UninstallApp(target.uninstallString);
-        state.appsToast = `${target.name}: ${res.message}`;
+        const res = await UninstallApp(
+            target.name,
+            target.quietUninstallString || '',
+            target.uninstallString || '',
+            Boolean(target.isUserScoped)
+        );
+        state.appsToast = res.message;
+        if (res.success) {
+            await runAppsCheck();
+        }
     } catch (err) {
         state.appsToast = `Error desinstalando ${target.name}: ${err}`;
+    } finally {
+        state.appsUninstallingId = '';
+        render();
     }
-    render();
 }
 
 function getFilteredApps() {
@@ -1826,6 +1838,7 @@ function renderAppsMain() {
                       const iconHtml = a.icon
                           ? `<img class="app-icon-img" src="${a.icon}" alt="" loading="lazy" />`
                           : `<span class="app-icon-fallback">${escapeHtml(initial)}</span>`;
+                      const isUninstalling = state.appsUninstallingId === a.id;
                       return `
                           <div class="update-row">
                               <div class="app-row-identity">
@@ -1840,8 +1853,8 @@ function renderAppsMain() {
                               <div class="update-right">
                                   <span class="junk-item-size">${a.sizeBytes > 0 ? formatBytes(a.sizeBytes) : '—'}</span>
                                   ${folderBtn}
-                                  <button class="btn btn-danger btn-uninstall-app" data-app-name="${escapeHtml(a.name)}" data-app-cmd="${escapeHtml(a.uninstallString)}">
-                                      Desinstalar
+                                  <button class="btn btn-danger btn-uninstall-app" data-app-id="${escapeHtml(a.id)}" ${state.appsUninstallingId ? 'disabled' : ''}>
+                                      ${isUninstalling ? 'Desinstalando...' : 'Desinstalar'}
                                   </button>
                               </div>
                           </div>
@@ -1853,9 +1866,9 @@ function renderAppsMain() {
         ? `
             <div class="modal-backdrop">
                 <div class="modal-card">
-                    <h3>Desinstalar programa</h3>
+                    <h3>Desinstalar programa automáticamente</h3>
                     <p>
-                        Se abrirá el desinstalador oficial de <strong>${escapeHtml(state.appConfirmTarget.name)}</strong>.
+                        <strong>${escapeHtml(state.appConfirmTarget.name)}</strong> se desinstalará en segundo plano de forma automática y la lista se actualizará al terminar.
                     </p>
                     <div class="modal-actions">
                         <button id="btn-cancel-uninstall" class="btn btn-ghost">Cancelar</button>
@@ -2287,10 +2300,9 @@ function bindEvents() {
 
     document.querySelectorAll('.btn-uninstall-app').forEach((btn) => {
         btn.addEventListener('click', () => {
-            state.appConfirmTarget = {
-                name: btn.dataset.appName,
-                uninstallString: btn.dataset.appCmd,
-            };
+            const appObj = (state.appsResult?.items || []).find((x) => x.id === btn.dataset.appId);
+            if (!appObj) return;
+            state.appConfirmTarget = appObj;
             render();
         });
     });
