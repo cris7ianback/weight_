@@ -1,0 +1,59 @@
+name: Release Weight
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build & Release Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Run Go unit tests
+        run: go test -v ./...
+
+      - name: Build Weight (windows/amd64)
+        run: wails build
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Weight ${{ github.ref_name }}
+          body: |
+            ## Weight ${{ github.ref_name }}
+
+            Aplicación de escritorio minimalista para **Windows** construida con **Go + Wails**.
+
+            ### Novedades de esta versión
+            - **Discos**: escaneo concurrente de unidades y carpetas, barras de peso relativo, navegación instantánea y **Top 100 archivos más pesados**.
+            - **Repetidos**: detector exacto de archivos duplicados en 3 etapas (tamaño → hash parcial → SHA-256) con envío seguro a la Papelera.
+            - **Basura**: análisis y limpieza segura de temporales, Papelera, cachés de navegadores, cachés de desarrollo y residuos en Descargas.
+            - **Programas**: desinstalador silencioso automático con iconos reales, limpieza de residuos (*Deep Uninstall*) y **Gestor de inicio de Windows**.
+            - **Actualizaciones**: actualización de software vía `winget` con detección de obsolescencia y actualización de drivers agrupada por hardware + herramientas oficiales de fabricantes.
+            - **Hardware**: ficha detallada del equipo (CPU, caché, GPU/VRAM real/temperatura, módulos RAM, placa madre/BIOS, salud SMART de discos, batería, red y audio).
+
+            ### Cómo usar
+            Descarga **`weight.exe`** abajo y ábrelo directamente con doble clic (no requiere instalación).
+          files: |
+            build/bin/weight.exe
