@@ -17,12 +17,14 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +81,7 @@ fun StorageScreen(
     onDeleteItems: (List<String>) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     var mode by remember { mutableStateOf(DiskViewMode.BROWSE) }
     var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<ItemView?>(null) }
@@ -397,7 +400,10 @@ fun StorageScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = canDrill) { onNavigateFolder(item.path) }
+                            .clickable {
+                                if (canDrill) onNavigateFolder(item.path)
+                                else if (!item.isDir) openFileWithSystem(context, item.path)
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Row(

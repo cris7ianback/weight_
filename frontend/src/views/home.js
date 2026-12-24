@@ -7,6 +7,10 @@ import {
     InstallAppUpdate,
     GetSavedSnapshots,
     OpenURL,
+    ScanJunk,
+    CleanJunk,
+    AnalyzeDriverStore,
+    CleanDriverStorePackages,
 } from '../../wailsjs/go/main/App';
 import { state, triggerRender } from '../state';
 import {
@@ -15,7 +19,7 @@ import {
     escapeHtml,
     icons,
 } from '../utils';
-import { beginScan, pickCustomFolder } from './disks';
+import { beginScan, pickCustomFolder, loadDrives } from './disks';
 
 export async function runSystemDiagnostics(silent = false) {
     if (!silent) {
@@ -104,6 +108,79 @@ export async function handleSelfUpdate() {
         state.sysToast = `Error actualizando Weight: ${err}`;
     } finally {
         state.appUpdating = false;
+        triggerRender();
+    }
+}
+
+export async function runQuickCleanScan() {
+    if (state.quickCleanScanning || state.quickCleanRunning) return;
+    state.quickCleanScanning = true;
+    state.quickCleanToast = '';
+    triggerRender();
+    try {
+        const [junkRes, drvStoreRes] = await Promise.all([
+            ScanJunk().catch(() => null),
+            AnalyzeDriverStore().catch(() => null),
+        ]);
+        const safePaths = [];
+        let emptyRB = false;
+        let safeJunkBytes = 0;
+        for (const cat of junkRes?.categories || []) {
+            if (cat.safety !== 'safe') continue;
+            for (const it of cat.items || []) {
+                safeJunkBytes += it.size || 0;
+                if (it.path === 'recycle://all') emptyRB = true;
+                else safePaths.push(it.path);
+            }
+        }
+        const unusedInfs = (drvStoreRes?.packages || [])
+            .filter((p) => !p.inUse)
+            .map((p) => p.publishedName);
+        const driverBytes = drvStoreRes?.reclaimableBytes || 0;
+
+        state.quickCleanPreview = {
+            safeJunkPaths: safePaths,
+            emptyRecycleBin: emptyRB,
+            safeJunkBytes,
+            unusedDriverInfs: unusedInfs,
+            driverBytes,
+            totalBytes: safeJunkBytes + driverBytes,
+        };
+    } catch (err) {
+        state.quickCleanToast = `Error analizando limpieza rápida: ${err}`;
+    } finally {
+        state.quickCleanScanning = false;
+        triggerRender();
+    }
+}
+
+export async function executeQuickClean() {
+    const prev = state.quickCleanPreview;
+    if (!prev || state.quickCleanRunning) return;
+    state.quickCleanRunning = true;
+    state.quickCleanToast = '';
+    triggerRender();
+    try {
+        let freed = 0;
+        if (prev.safeJunkPaths.length > 0 || prev.emptyRecycleBin) {
+            const jRes = await CleanJunk({
+                paths: prev.safeJunkPaths,
+                emptyRecycleBin: prev.emptyRecycleBin,
+                sendToRecycleBin: true,
+            });
+            freed += jRes?.freedBytes || 0;
+        }
+        if (prev.unusedDriverInfs.length > 0) {
+            const dRes = await CleanDriverStorePackages(prev.unusedDriverInfs).catch(() => null);
+            if (dRes?.success) freed += prev.driverBytes;
+        }
+        state.quickCleanPreview = null;
+        state.quickCleanToast = `Limpieza 1-Clic completada: se liberaron ~${formatBytes(freed)}.`;
+        await loadDrives();
+    } catch (err) {
+        state.quickCleanToast = `Error en limpieza rápida: ${err}`;
+    } finally {
+        state.quickCleanRunning = false;
         triggerRender();
     }
 }
@@ -465,6 +542,38 @@ export function renderHomeMain() {
                         </button>
                     </div>
                 </section>
+
+                <section class="wu-box" style="margin-top: 8px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <div class="wu-box-title">Limpieza rápida 1-Clic</div>
+                            <div class="junk-cat-desc" style="white-space:normal;">
+                                ${
+                                    state.quickCleanPreview
+                                        ? `Listo para liberar ~${formatBytes(state.quickCleanPreview.totalBytes)} (${formatBytes(state.quickCleanPreview.safeJunkBytes)} en temporales/cachés seguros + ${formatBytes(state.quickCleanPreview.driverBytes)} en DriverStore antiguo).`
+                                        : 'Analiza y limpia en un solo paso temporales seguros, Papelera y drivers antiguos sin uso.'
+                                }
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:8px; flex-shrink:0;">
+                            <button id="btn-quick-clean-scan" class="btn" ${state.quickCleanScanning || state.quickCleanRunning ? 'disabled' : ''}>
+                                ${state.quickCleanScanning ? 'Analizando...' : state.quickCleanPreview ? 'Re-analizar' : 'Analizar ahora'}
+                            </button>
+                            ${
+                                state.quickCleanPreview && state.quickCleanPreview.totalBytes > 0
+                                    ? `<button id="btn-quick-clean-run" class="btn btn-primary" ${state.quickCleanRunning ? 'disabled' : ''}>
+                                        ${state.quickCleanRunning ? 'Limpiando...' : `Limpiar (${formatBytes(state.quickCleanPreview.totalBytes)})`}
+                                       </button>`
+                                    : ''
+                            }
+                        </div>
+                    </div>
+                    ${
+                        state.quickCleanToast
+                            ? `<div class="junk-toast" style="margin-top:6px;"><span>${escapeHtml(state.quickCleanToast)}</span></div>`
+                            : ''
+                    }
+                </section>
             </div>
             ${renderDiagnosticsModal()}
         </main>
@@ -558,6 +667,12 @@ export function bindHomeEvents(switchTabFn) {
 
     const selfUpdBtn = document.getElementById('btn-self-update');
     if (selfUpdBtn) selfUpdBtn.addEventListener('click', handleSelfUpdate);
+
+    const qcScanBtn = document.getElementById('btn-quick-clean-scan');
+    if (qcScanBtn) qcScanBtn.addEventListener('click', runQuickCleanScan);
+
+    const qcRunBtn = document.getElementById('btn-quick-clean-run');
+    if (qcRunBtn) qcRunBtn.addEventListener('click', executeQuickClean);
 
     document.querySelectorAll('#diag-modal-backdrop [data-url]').forEach((btn) => {
         btn.addEventListener('click', (e) => {

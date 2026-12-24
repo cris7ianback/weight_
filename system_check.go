@@ -21,7 +21,7 @@ import (
 )
 
 // AppVersion is the current semantic version of Weight.
-const AppVersion = "1.3.0"
+const AppVersion = "1.4.0"
 
 // DependencyStatus represents the installation state of a required or optional runtime/tool.
 type DependencyStatus struct {

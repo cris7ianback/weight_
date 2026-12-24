@@ -159,7 +159,75 @@ object AndroidJunkScanner {
             )
         }
 
-        // 5. Heavy WhatsApp & Telegram media (>= 2 MB) (Review)
+        // 5. Gallery Cleaner: Screenshots & Screen Recordings (Review)
+        val screenshotItems = allFiles
+            .filter { f ->
+                val lowerDir = f.dirPath.lowercase(Locale.US)
+                val lowerName = f.name.lowercase(Locale.US)
+                f.size > 0L && (
+                    lowerDir.contains("screenshot") ||
+                        lowerDir.contains("captura") ||
+                        lowerDir.contains("screenrecord") ||
+                        lowerName.startsWith("screenshot_") ||
+                        lowerName.startsWith("screen_recording")
+                    )
+            }
+            .sortedByDescending { it.size }
+            .take(120)
+            .map {
+                AndroidJunkItem(
+                    id = it.path,
+                    name = it.name,
+                    path = it.path,
+                    size = it.size,
+                    reason = "Captura / Grabación · ${formatDate(it.lastModified)}",
+                    isDir = false,
+                )
+            }
+        if (screenshotItems.isNotEmpty()) {
+            categories.add(
+                AndroidJunkCategory(
+                    id = "screenshots",
+                    name = "Capturas y grabaciones de pantalla",
+                    description = "Capturas y grabaciones acumuladas en la galería (revisa antes de borrar).",
+                    isSafe = false,
+                    totalSize = screenshotItems.sumOf { it.size },
+                    items = screenshotItems,
+                )
+            )
+        }
+
+        // 6. Giant Videos (>= 100 MB) (Review)
+        val giantVideoItems = allFiles
+            .filter { f ->
+                classifyFileType(f.name) == "Videos" && f.size >= 100L * 1024 * 1024
+            }
+            .sortedByDescending { it.size }
+            .take(60)
+            .map {
+                AndroidJunkItem(
+                    id = it.path,
+                    name = it.name,
+                    path = it.path,
+                    size = it.size,
+                    reason = "${it.dirPath.removePrefix(root.absolutePath).ifEmpty { "/" }} · ${formatDate(it.lastModified)}",
+                    isDir = false,
+                )
+            }
+        if (giantVideoItems.isNotEmpty()) {
+            categories.add(
+                AndroidJunkCategory(
+                    id = "giant_videos",
+                    name = "Videos gigantes (+100 MB)",
+                    description = "Videos muy pesados que ocupan gran parte del almacenamiento.",
+                    isSafe = false,
+                    totalSize = giantVideoItems.sumOf { it.size },
+                    items = giantVideoItems,
+                )
+            )
+        }
+
+        // 7. Heavy WhatsApp & Telegram media (>= 2 MB) (Review)
         val msgItems = allFiles
             .filter { f ->
                 val lowerPath = f.dirPath.lowercase(Locale.US)

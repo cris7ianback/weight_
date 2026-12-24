@@ -15,6 +15,12 @@ export const state = {
     appUpdating: false,
     savedSnapshots: {},
 
+    // Home 1-Click Quick Clean
+    quickCleanScanning: false,
+    quickCleanRunning: false,
+    quickCleanPreview: null, // { safeJunkPaths, emptyRecycleBin, safeJunkBytes, unusedDriverInfs, driverBytes, totalBytes }
+    quickCleanToast: '',
+
     // Disk explorer
     drives: [],
     selectedRoot: '',

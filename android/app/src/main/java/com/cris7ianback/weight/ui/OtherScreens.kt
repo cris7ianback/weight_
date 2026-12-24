@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -392,6 +393,7 @@ fun HardwareScreen(
     isWideScreen: Boolean,
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     if (loading || report == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
@@ -443,6 +445,28 @@ fun HardwareScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        OutlinedButton(
+            onClick = {
+                val txt = buildString {
+                    appendLine("=== REPORTE DE HARDWARE — WEIGHT ANDROID ===")
+                    appendLine("Dispositivo: ${report.manufacturer} ${report.model}")
+                    appendLine("Android: ${report.androidVersion} (API ${report.sdkInt}) · Parche ${report.securityPatch}")
+                    appendLine("CPU: ${report.cpuCores} núcleos (${report.cpuAbis})")
+                    appendLine("Pantalla: ${report.screenResolution} @ ${report.refreshRateHz} Hz (${report.screenDpi} dpi)")
+                    appendLine("RAM: ${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)} (${formatBytes(report.freeRamBytes)} libres)")
+                    appendLine("Almacenamiento: ${formatBytes(report.usedStorageBytes)} / ${formatBytes(report.totalStorageBytes)} (${formatBytes(report.freeStorageBytes)} libres)")
+                    appendLine("Batería: ${report.batteryPercent}% (${report.batteryStatus}) · Salud: ${report.batteryHealth} · ${String.format("%.1f °C", report.batteryTempC)}")
+                }
+                shareTextReport(context, "Reporte de Hardware — Weight", txt)
+            },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Compartir / Exportar reporte de hardware", fontSize = 12.sp)
+        }
+
         if (isWideScreen) {
             cards.chunked(2).forEach { rowCards ->
                 Row(

@@ -110,3 +110,4 @@ func RemoveStoreApp(ctx context.Context, packageFullName, displayName string) (*
 		Message: fmt.Sprintf("%s fue desinstalada de Microsoft Store.", displayName),
 	}, nil
 }
+
