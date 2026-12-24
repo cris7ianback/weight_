@@ -562,18 +562,18 @@ func isNewerSemanticVersion(currentVer, latestTag string) bool {
 	return false
 }
 
-// CheckAppUpdate checks GitHub Releases for a newer version of Weight.
+// CheckAppUpdate checks GitHub Releases for a newer Windows version of Weight (tags starting with "v").
 func CheckAppUpdate(ctx context.Context) (*AppUpdateInfo, error) {
 	info := &AppUpdateInfo{
 		CurrentVersion: "v" + AppVersion,
 		LatestVersion:  "v" + AppVersion,
-		ReleaseURL:     "https://github.com/cris7ianback/weight_/releases/latest",
+		ReleaseURL:     "https://github.com/cris7ianback/weight_/releases",
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://api.github.com/repos/cris7ianback/weight_/releases/latest", nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://api.github.com/repos/cris7ianback/weight_/releases?per_page=15", nil)
 	if err != nil {
 		return info, nil
 	}
@@ -590,35 +590,46 @@ func CheckAppUpdate(ctx context.Context) (*AppUpdateInfo, error) {
 		return info, nil
 	}
 
-	var payload struct {
+	var releases []struct {
 		TagName     string `json:"tag_name"`
 		HTMLURL     string `json:"html_url"`
 		PublishedAt string `json:"published_at"`
+		Draft       bool   `json:"draft"`
+		Prerelease  bool   `json:"prerelease"`
 		Assets      []struct {
 			Name               string `json:"name"`
 			BrowserDownloadURL string `json:"browser_download_url"`
 		} `json:"assets"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
 		return info, nil
 	}
 
-	if payload.TagName != "" {
-		info.LatestVersion = payload.TagName
-		info.UpdateAvailable = isNewerSemanticVersion(AppVersion, payload.TagName)
-	}
-	if payload.HTMLURL != "" {
-		info.ReleaseURL = payload.HTMLURL
-	}
-	info.PublishedAt = payload.PublishedAt
-
-	for _, a := range payload.Assets {
-		lower := strings.ToLower(a.Name)
-		if strings.Contains(lower, "installer") && strings.HasSuffix(lower, ".exe") {
-			info.InstallerURL = a.BrowserDownloadURL
-		} else if lower == "weight.exe" {
-			info.PortableURL = a.BrowserDownloadURL
+	for _, rel := range releases {
+		if rel.Draft || rel.Prerelease {
+			continue
 		}
+		// Only match Windows desktop releases (e.g. "v1.4.0"), ignore "android-v*"
+		if !strings.HasPrefix(rel.TagName, "v") {
+			continue
+		}
+
+		info.LatestVersion = rel.TagName
+		info.UpdateAvailable = isNewerSemanticVersion(AppVersion, rel.TagName)
+		if rel.HTMLURL != "" {
+			info.ReleaseURL = rel.HTMLURL
+		}
+		info.PublishedAt = rel.PublishedAt
+
+		for _, a := range rel.Assets {
+			lower := strings.ToLower(a.Name)
+			if strings.Contains(lower, "installer") && strings.HasSuffix(lower, ".exe") {
+				info.InstallerURL = a.BrowserDownloadURL
+			} else if lower == "weight.exe" {
+				info.PortableURL = a.BrowserDownloadURL
+			}
+		}
+		break
 	}
 
 	return info, nil

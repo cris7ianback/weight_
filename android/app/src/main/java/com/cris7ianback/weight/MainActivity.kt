@@ -123,10 +123,25 @@ fun WeightApp(
 
     // Update checker & in-app downloader state
     var appUpdate by remember { mutableStateOf<AndroidAppUpdate?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
     var updateDismissed by remember { mutableStateOf(false) }
     var updatingApk by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf(0) }
     var updateStatusMsg by remember { mutableStateOf("") }
+
+    fun checkUpdateNow() {
+        if (checkingUpdate) return
+        scope.launch {
+            checkingUpdate = true
+            try {
+                val upd = AppUpdater.checkForUpdate()
+                appUpdate = upd
+                if (upd.updateAvailable) updateDismissed = false
+            } finally {
+                checkingUpdate = false
+            }
+        }
+    }
 
     fun triggerInAppUpdate() {
         val upd = appUpdate ?: return
@@ -470,6 +485,12 @@ fun WeightApp(
                                 loading = hwLoading,
                                 report = hwReport,
                                 isWideScreen = isWideScreen,
+                                appUpdate = appUpdate,
+                                checkingUpdate = checkingUpdate,
+                                updatingApk = updatingApk,
+                                updateProgress = updateProgress,
+                                onCheckUpdate = { checkUpdateNow() },
+                                onInstallUpdate = { triggerInAppUpdate() },
                             )
                         }
                         }

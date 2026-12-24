@@ -260,6 +260,7 @@ export function renderDiagnosticsModal() {
                         }
                     </div>
                     <div style="display:flex; gap:8px;">
+                        <button id="btn-check-self-update" class="btn btn-ghost">Buscar actualización de Weight</button>
                         <button id="btn-refresh-diag" class="btn" ${state.sysDiagLoading ? 'disabled' : ''}>Volver a comprobar</button>
                         <button id="btn-close-diag-modal-2" class="btn btn-primary">Cerrar</button>
                     </div>
@@ -667,6 +668,24 @@ export function bindHomeEvents(switchTabFn) {
 
     const selfUpdBtn = document.getElementById('btn-self-update');
     if (selfUpdBtn) selfUpdBtn.addEventListener('click', handleSelfUpdate);
+
+    const checkSelfUpdBtn = document.getElementById('btn-check-self-update');
+    if (checkSelfUpdBtn) {
+        checkSelfUpdBtn.addEventListener('click', async () => {
+            state.sysToast = 'Comprobando GitHub Releases...';
+            triggerRender();
+            const upd = await CheckAppUpdate().catch(() => null);
+            if (upd) {
+                state.appUpdate = upd;
+                state.sysToast = upd.updateAvailable
+                    ? `Nueva versión ${upd.latestVersion} disponible. Cierra este cuadro y pulsa "Actualizar Weight" en Inicio.`
+                    : `Ya estás en la última versión (${upd.currentVersion}).`;
+            } else {
+                state.sysToast = 'No se pudo consultar GitHub en este momento.';
+            }
+            triggerRender();
+        });
+    }
 
     const qcScanBtn = document.getElementById('btn-quick-clean-scan');
     if (qcScanBtn) qcScanBtn.addEventListener('click', runQuickCleanScan);

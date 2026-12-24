@@ -391,6 +391,12 @@ fun HardwareScreen(
     loading: Boolean,
     report: DeviceHardwareReport?,
     isWideScreen: Boolean,
+    appUpdate: AndroidAppUpdate?,
+    checkingUpdate: Boolean,
+    updatingApk: Boolean,
+    updateProgress: Int,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -479,6 +485,50 @@ fun HardwareScreen(
             }
         } else {
             cards.forEach { card -> card(Modifier.fillMaxWidth()) }
+        }
+
+        // Weight App Version & Manual Update Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = cs.surface,
+            border = BorderStroke(1.dp, cs.outline),
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("WEIGHT PARA ANDROID", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+                    Text("Versión actual v${AppUpdater.CURRENT_VERSION}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    val statusText = when {
+                        updatingApk -> "Descargando actualización... $updateProgress%"
+                        checkingUpdate -> "Buscando actualizaciones en GitHub..."
+                        appUpdate?.updateAvailable == true -> "Nueva versión v${appUpdate.latestVersion} lista para instalar"
+                        appUpdate != null -> "Estás en la última versión disponible"
+                        else -> "Pulsa para comprobar si hay una nueva versión"
+                    }
+                    Text(statusText, fontSize = 12.sp, color = cs.onSurfaceVariant)
+                }
+                if (appUpdate?.updateAvailable == true) {
+                    Button(
+                        onClick = onInstallUpdate,
+                        enabled = !updatingApk,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(if (updatingApk) "$updateProgress%" else "Actualizar", fontSize = 12.sp)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onCheckUpdate,
+                        enabled = !checkingUpdate,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(if (checkingUpdate) "Buscando..." else "Buscar actualización", fontSize = 12.sp)
+                    }
+                }
+            }
         }
     }
 }
