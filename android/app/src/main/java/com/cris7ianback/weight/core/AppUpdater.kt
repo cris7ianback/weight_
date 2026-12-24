@@ -1,8 +1,16 @@
 package com.cris7ianback.weight.core
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -11,10 +19,11 @@ data class AndroidAppUpdate(
     val currentVersion: String,
     val latestVersion: String,
     val downloadUrl: String,
+    val releaseNotes: String = "",
 )
 
 object AppUpdater {
-    const val CURRENT_VERSION = "1.1.0"
+    const val CURRENT_VERSION = "1.1.1"
     private const val RELEASES_URL = "https://api.github.com/repos/cris7ianback/weight_/releases?per_page=10"
 
     private fun compareSemver(a: String, b: String): Int {
@@ -37,8 +46,8 @@ object AppUpdater {
         val fallback = AndroidAppUpdate(false, CURRENT_VERSION, CURRENT_VERSION, "")
         try {
             val conn = (URL(RELEASES_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
+                connectTimeout = 6000
+                readTimeout = 6000
                 setRequestProperty("User-Agent", "Weight-Android/$CURRENT_VERSION")
                 setRequestProperty("Accept", "application/vnd.github+json")
             }
@@ -68,11 +77,105 @@ object AppUpdater {
                     currentVersion = CURRENT_VERSION,
                     latestVersion = latestVer,
                     downloadUrl = dlUrl,
+                    releaseNotes = rel.optString("body", ""),
                 )
             }
             fallback
         } catch (_: Exception) {
             fallback
         }
+    }
+
+    fun canInstallPackages(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun openInstallUnknownAppsSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (Int) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(updatesDir, "weight-update.apk")
+        if (outFile.exists()) outFile.delete()
+
+        // Follow redirects (GitHub release asset URLs redirect to CDN)
+        var currentUrl = downloadUrl
+        var conn: HttpURLConnection
+        var redirects = 0
+        while (true) {
+            conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "Weight-Android/$CURRENT_VERSION")
+            }
+            val code = conn.responseCode
+            if (code in 300..399 && redirects < 5) {
+                val loc = conn.getHeaderField("Location") ?: break
+                conn.disconnect()
+                currentUrl = loc
+                redirects++
+            } else {
+                break
+            }
+        }
+
+        if (conn.responseCode != 200) {
+            throw RuntimeException("Error HTTP ${conn.responseCode} descargando actualización")
+        }
+
+        val totalBytes = conn.contentLengthLong
+        var downloaded = 0L
+        var lastPct = -1
+
+        conn.inputStream.use { input ->
+            FileOutputStream(outFile).use { output ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    output.write(buf, 0, n)
+                    downloaded += n
+                    if (totalBytes > 0) {
+                        val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                        if (pct != lastPct) {
+                            lastPct = pct
+                            onProgress(pct)
+                        }
+                    }
+                }
+            }
+        }
+        onProgress(100)
+        outFile
+    }
+
+    fun launchApkInstaller(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }
 }

@@ -12,12 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -117,8 +121,37 @@ fun WeightApp(
     var dupScanning by remember { mutableStateOf(false) }
     var dupResult by remember { mutableStateOf<DuplicateScanResult?>(null) }
 
-    // Update checker state
+    // Update checker & in-app downloader state
     var appUpdate by remember { mutableStateOf<AndroidAppUpdate?>(null) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    var updatingApk by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0) }
+    var updateStatusMsg by remember { mutableStateOf("") }
+
+    fun triggerInAppUpdate() {
+        val upd = appUpdate ?: return
+        if (updatingApk || upd.downloadUrl.isEmpty()) return
+        if (!AppUpdater.canInstallPackages(context)) {
+            updateStatusMsg = "Habilita 'Instalar apps desconocidas' para Weight y vuelve a pulsar Actualizar."
+            AppUpdater.openInstallUnknownAppsSettings(context)
+            return
+        }
+        scope.launch {
+            updatingApk = true
+            updateProgress = 0
+            updateStatusMsg = ""
+            try {
+                val apkFile = AppUpdater.downloadApk(context, upd.downloadUrl) { pct ->
+                    updateProgress = pct
+                }
+                AppUpdater.launchApkInstaller(context, apkFile)
+            } catch (e: Exception) {
+                updateStatusMsg = "No se pudo descargar: ${e.message ?: "error de red"}"
+            } finally {
+                updatingApk = false
+            }
+        }
+    }
 
     // Apps state
     var appsLoading by remember { mutableStateOf(false) }
@@ -257,13 +290,9 @@ fun WeightApp(
                         },
                         actions = {
                             appUpdate?.let { upd ->
-                                if (upd.updateAvailable && upd.downloadUrl.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(upd.downloadUrl)))
-                                        }
-                                    ) {
-                                        Text("v${upd.latestVersion} ↗", fontSize = 12.sp)
+                                if (upd.updateAvailable && updateDismissed) {
+                                    TextButton(onClick = { updateDismissed = false }) {
+                                        Text("v${upd.latestVersion}", fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -319,8 +348,78 @@ fun WeightApp(
                         }
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        when (activeTab) {
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        val upd = appUpdate
+                        if (upd != null && upd.updateAvailable && !updateDismissed) {
+                            val cs = MaterialTheme.colorScheme
+                            Surface(
+                                color = cs.surface,
+                                border = BorderStroke(1.dp, cs.outline),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "Nueva versión disponible · v${upd.latestVersion}",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                if (updatingApk) "Descargando APK... $updateProgress%"
+                                                else if (updateStatusMsg.isNotEmpty()) updateStatusMsg
+                                                else "Tu versión actual es v${upd.currentVersion}",
+                                                fontSize = 11.sp,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Button(
+                                                onClick = { triggerInAppUpdate() },
+                                                enabled = !updatingApk,
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            ) {
+                                                Text(
+                                                    if (updatingApk) "$updateProgress%" else "Actualizar",
+                                                    fontSize = 12.sp,
+                                                )
+                                            }
+                                            if (!updatingApk) {
+                                                IconButton(
+                                                    onClick = { updateDismissed = true },
+                                                    modifier = Modifier.size(30.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.Close, contentDescription = "Ocultar", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (updatingApk) {
+                                        LinearProgressIndicator(
+                                            progress = { (updateProgress / 100f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+                                            color = cs.primary,
+                                            trackColor = cs.surfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when (activeTab) {
                             WeightTab.STORAGE -> StorageScreen(
                                 hasPermission = hasPerm,
                                 onRequestPermission = requestStoragePermission,
@@ -372,6 +471,7 @@ fun WeightApp(
                                 report = hwReport,
                                 isWideScreen = isWideScreen,
                             )
+                        }
                         }
                     }
                 }
