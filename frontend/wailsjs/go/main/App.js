@@ -114,6 +114,10 @@ export function GetStartupItems() {
   return window['go']['main']['App']['GetStartupItems']();
 }
 
+export function GetStoreApps() {
+  return window['go']['main']['App']['GetStoreApps']();
+}
+
 export function GetSystemSpace() {
   return window['go']['main']['App']['GetSystemSpace']();
 }
@@ -206,6 +210,10 @@ export function SearchCatalogDrivers(arg1, arg2) {
   return window['go']['main']['App']['SearchCatalogDrivers'](arg1, arg2);
 }
 
+export function SearchGlobal(arg1, arg2) {
+  return window['go']['main']['App']['SearchGlobal'](arg1, arg2);
+}
+
 export function SelectFolder() {
   return window['go']['main']['App']['SelectFolder']();
 }
@@ -232,6 +240,10 @@ export function TrashFiles(arg1) {
 
 export function UninstallApp(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['UninstallApp'](arg1, arg2, arg3, arg4);
+}
+
+export function UninstallStoreApp(arg1, arg2) {
+  return window['go']['main']['App']['UninstallStoreApp'](arg1, arg2);
 }
 
 export function UpdateSingleDeviceInApp(arg1) {

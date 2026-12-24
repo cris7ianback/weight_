@@ -206,6 +206,32 @@ func TestNormalizeUninstallCommand(t *testing.T) {
 	}
 }
 
+func TestSearchGlobal(t *testing.T) {
+	tmp := t.TempDir()
+	mustWrite := func(rel string, size int) {
+		t.Helper()
+		full := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(full, make([]byte, size), 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	mustWrite(filepath.Join("media", "clip.mp4"), 4000)
+	mustWrite(filepath.Join("docs", "report.pdf"), 1500)
+
+	res, err := ScanDirectory(context.Background(), tmp, nil)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+
+	found := res.SearchGlobal("*.mp4", 10)
+	if len(found) != 1 || found[0].Name != "clip.mp4" {
+		t.Fatalf("unexpected global search result: %+v", found)
+	}
+}
+
 
 func TestRemovePathsAndCategoryBreakdown(t *testing.T) {
 	tmp := t.TempDir()

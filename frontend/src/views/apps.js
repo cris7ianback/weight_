@@ -6,6 +6,8 @@ import {
     TrashFiles,
     GetStartupItems,
     ToggleStartupItem,
+    GetStoreApps,
+    UninstallStoreApp,
     SaveReport,
 } from '../../wailsjs/go/main/App';
 import { state, triggerRender } from '../state';
@@ -180,15 +182,140 @@ async function handleToggleStartup(name, scope, enabled) {
     }
 }
 
+export async function runStoreAppsCheck() {
+    state.storeLoading = true;
+    state.storeError = '';
+    triggerRender();
+    try {
+        state.storeResult = await GetStoreApps();
+    } catch (err) {
+        state.storeError = String(err);
+    } finally {
+        state.storeLoading = false;
+        triggerRender();
+    }
+}
+
+async function handleUninstallStoreApp(pkgFullName, name) {
+    if (!pkgFullName || state.storeRemovingPkg) return;
+    state.storeRemovingPkg = pkgFullName;
+    state.storeToast = '';
+    triggerRender();
+    try {
+        const res = await UninstallStoreApp(pkgFullName, name);
+        state.storeToast = res.message;
+        if (res.success && state.storeResult && state.storeResult.items) {
+            state.storeResult.items = state.storeResult.items.filter(
+                (x) => x.packageFullName !== pkgFullName
+            );
+            state.storeResult.totalCount = state.storeResult.items.length;
+        }
+    } catch (err) {
+        state.storeToast = `Error desinstalando ${name}: ${err}`;
+    } finally {
+        state.storeRemovingPkg = '';
+        triggerRender();
+    }
+}
+
 export function renderAppsMain() {
     const subTabsHtml = `
         <div class="subtabs-row">
             <div class="subtabs">
                 <button class="filter-pill ${state.appsSubTab === 'installed' ? 'active' : ''}" data-apps-subtab="installed">Instalados</button>
+                <button class="filter-pill ${state.appsSubTab === 'store' ? 'active' : ''}" data-apps-subtab="store">Microsoft Store</button>
                 <button class="filter-pill ${state.appsSubTab === 'startup' ? 'active' : ''}" data-apps-subtab="startup">Inicio de Windows</button>
             </div>
         </div>
     `;
+
+    if (state.appsSubTab === 'store') {
+        if (state.storeLoading) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${subTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <div class="spinner" style="width: 22px; height: 22px;"></div>
+                            <h2>Leyendo apps de Microsoft Store...</h2>
+                            <p>Consultando paquetes AppX removibles de Windows.</p>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+        if (state.storeError) {
+            return `
+                <main class="main-content">
+                    <div class="junk-container">
+                        ${subTabsHtml}
+                        <div class="empty-state" style="height: 50vh;">
+                            <h2>No se pudieron leer las apps de la Store</h2>
+                            <p>${escapeHtml(state.storeError)}</p>
+                            <button id="btn-retry-store" class="btn" style="margin-top: 8px;">Reintentar</button>
+                        </div>
+                    </div>
+                </main>
+            `;
+        }
+        const stRes = state.storeResult;
+        const q = state.storeQuery.trim().toLowerCase();
+        const stItems = (stRes?.items || []).filter(
+            (a) =>
+                !q ||
+                a.name.toLowerCase().includes(q) ||
+                (a.publisher && a.publisher.toLowerCase().includes(q))
+        );
+        const stToast = state.storeToast
+            ? `<div class="junk-toast"><span>${escapeHtml(state.storeToast)}</span><button id="btn-dismiss-store-toast" class="btn btn-ghost">✕</button></div>`
+            : '';
+
+        const stRows =
+            stItems.length === 0
+                ? `<div class="empty-state" style="height: 35vh;"><h2>Sin resultados</h2></div>`
+                : stItems
+                      .map((a) => {
+                          const isRem = state.storeRemovingPkg === a.packageFullName;
+                          const initial = (a.name || '?').trim().charAt(0).toUpperCase();
+                          return `
+                              <div class="update-row">
+                                  <div class="app-row-identity">
+                                      <div class="app-icon-box"><span class="app-icon-fallback">${escapeHtml(initial)}</span></div>
+                                      <div class="update-left">
+                                          <span class="junk-cat-title">${escapeHtml(a.name)}</span>
+                                          <span class="junk-cat-desc">${escapeHtml(a.publisher || 'Microsoft Store')} · v${escapeHtml(a.version || '—')}</span>
+                                      </div>
+                                  </div>
+                                  <div class="update-right">
+                                      <button class="btn btn-danger btn-remove-store-app" data-pkg="${escapeHtml(a.packageFullName)}" data-name="${escapeHtml(a.name)}" ${state.storeRemovingPkg ? 'disabled' : ''}>
+                                          ${isRem ? 'Desinstalando...' : 'Desinstalar'}
+                                      </button>
+                                  </div>
+                              </div>
+                          `;
+                      })
+                      .join('');
+
+        return `
+            <main class="main-content">
+                <div class="junk-container">
+                    ${subTabsHtml}
+                    ${stToast}
+                    <div class="junk-header">
+                        <div>
+                            <div class="junk-total-label">Apps de Microsoft Store (UWP / AppX)</div>
+                            <div class="junk-total-value">${stRes?.totalCount || 0} aplicaciones</div>
+                            <div class="junk-total-sub">Incluye apps preinstaladas de Windows que se pueden desinstalar de forma segura.</div>
+                        </div>
+                        <div class="junk-actions">
+                            <input id="store-search-input" class="search-input" type="text" placeholder="Buscar app..." value="${escapeHtml(state.storeQuery)}" />
+                        </div>
+                    </div>
+                    <div class="junk-list">${stRows}</div>
+                </div>
+            </main>
+        `;
+    }
 
     if (state.appsSubTab === 'startup') {
         if (state.startupLoading) {
@@ -447,9 +574,33 @@ export function bindAppsEvents() {
             if (next === state.appsSubTab) return;
             state.appsSubTab = next;
             if (next === 'startup' && !state.startupResult && !state.startupLoading) runStartupCheck();
+            else if (next === 'store' && !state.storeResult && !state.storeLoading) runStoreAppsCheck();
             else if (next === 'installed' && !state.appsResult && !state.appsLoading) runAppsCheck();
             else triggerRender();
         });
+    });
+
+    const retryStoreBtn = document.getElementById('btn-retry-store');
+    if (retryStoreBtn) retryStoreBtn.addEventListener('click', runStoreAppsCheck);
+
+    const dismissStoreToast = document.getElementById('btn-dismiss-store-toast');
+    if (dismissStoreToast) {
+        dismissStoreToast.addEventListener('click', () => {
+            state.storeToast = '';
+            triggerRender();
+        });
+    }
+
+    const storeSearch = document.getElementById('store-search-input');
+    if (storeSearch) {
+        storeSearch.addEventListener('input', (e) => {
+            state.storeQuery = e.target.value;
+            triggerRender();
+        });
+    }
+
+    document.querySelectorAll('.btn-remove-store-app').forEach((btn) => {
+        btn.addEventListener('click', () => handleUninstallStoreApp(btn.dataset.pkg, btn.dataset.name));
     });
 
     const retryStartupBtn = document.getElementById('btn-retry-startup');

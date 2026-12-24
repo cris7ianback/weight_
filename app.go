@@ -544,3 +544,24 @@ func (a *App) KillProcessGroup(appName string) (*UpgradeResult, error) {
 func (a *App) GetListeningPorts() (*PortListResult, error) {
 	return GetListeningPorts(a.ctx)
 }
+
+// SearchGlobal searches all scanned files and folders by substring or wildcard (*.mp4).
+func (a *App) SearchGlobal(query string, limit int) ([]ItemView, error) {
+	a.mu.Lock()
+	res := a.lastResult
+	a.mu.Unlock()
+	if res == nil {
+		return nil, errors.New("primero escanea un disco o carpeta")
+	}
+	return res.SearchGlobal(query, limit), nil
+}
+
+// GetStoreApps lists removable Microsoft Store (AppX) applications.
+func (a *App) GetStoreApps() (*StoreAppsResult, error) {
+	return ListStoreApps(a.ctx)
+}
+
+// UninstallStoreApp uninstalls a Microsoft Store AppX package.
+func (a *App) UninstallStoreApp(packageFullName, displayName string) (*UpgradeResult, error) {
+	return RemoveStoreApp(a.ctx, packageFullName, displayName)
+}

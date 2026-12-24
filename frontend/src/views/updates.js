@@ -1132,6 +1132,26 @@ function renderDriversSubView(subTabsHtml) {
                   })
                   .join('');
 
+    return `
+        <main class="main-content">
+            <div class="junk-container">
+                ${subTabsHtml}
+                ${drvToastHtml}
+                ${toolsBarHtml}
+                ${kpiCardsHtml}
+
+                <div class="junk-header">
+                    <div>
+                        <div class="junk-total-label">Centro de Drivers WHQL</div>
+                        <div class="junk-total-value">${
+                            allDiscoveredUpdateIds.length > 0
+                                ? `${allDiscoveredUpdateIds.length} actualizaciones listas`
+                                : state.drvCheckingOnline
+                                  ? 'Buscando actualizaciones...'
+                                  : 'Drivers al día'
+                        }</div>
+                        <div class="junk-total-sub">${res?.totalDrivers || 0} controladores auditados · ${probCount} errores de dispositivo</div>
+                    </div>
                     <div class="junk-actions">
                         <button id="btn-open-wu-optional" class="btn btn-ghost" title="Abrir página nativa de Actualizaciones opcionales de Windows">
                             Windows Update

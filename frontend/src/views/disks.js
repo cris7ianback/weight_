@@ -10,6 +10,7 @@ import {
     GetLargestFiles,
     GetOldLargeFiles,
     GetEmptyDirs,
+    SearchGlobal,
     SaveReport,
     GetSavedSnapshots,
 } from '../../wailsjs/go/main/App';
@@ -60,6 +61,8 @@ export async function beginScan(path) {
         elapsedMs: 0,
     };
     state.searchQuery = '';
+    state.globalSearch = false;
+    state.globalResults = null;
     state.diskMode = 'browse';
     state.topFiles = null;
     state.oldFiles = null;
@@ -115,8 +118,30 @@ export function getFilteredItems() {
     });
 }
 
+let globalSearchTimer = null;
+function scheduleGlobalSearch() {
+    if (globalSearchTimer) clearTimeout(globalSearchTimer);
+    const q = state.searchQuery.trim();
+    if (!q) {
+        state.globalResults = null;
+        triggerRender();
+        return;
+    }
+    globalSearchTimer = setTimeout(async () => {
+        try {
+            state.globalResults = (await SearchGlobal(q, 200)) || [];
+        } catch (err) {
+            state.globalResults = [];
+        }
+        triggerRender();
+    }, 140);
+}
+
 export function getActiveDiskItems() {
     const q = state.searchQuery.trim().toLowerCase();
+    if (state.globalSearch && q) {
+        return state.globalResults || [];
+    }
     if (state.diskMode === 'top100') {
         return (state.topFiles || []).filter(
             (it) => !q || it.name.toLowerCase().includes(q) || it.path.toLowerCase().includes(q)
@@ -239,7 +264,10 @@ export function renderNavBar() {
                 <span class="nav-total" title="${formatNumber(v.dirCount)} carpetas · ${formatNumber(v.fileCount)} archivos · ${formatDuration(v.elapsedMs)}">
                     <strong>${formatBytes(v.totalSize)}</strong>
                 </span>
-                <input id="search-input" class="search-input" type="text" placeholder="Filtrar..." value="${escapeHtml(state.searchQuery)}" />
+                <input id="search-input" class="search-input" type="text" placeholder="${state.globalSearch ? 'Buscar en todo (*.mp4)...' : 'Filtrar...'}" value="${escapeHtml(state.searchQuery)}" />
+                <button id="btn-toggle-global" class="filter-pill ${state.globalSearch ? 'active' : ''}" title="Buscar en todo el disco escaneado (acepta *.ext)">
+                    Global
+                </button>
                 <button class="filter-pill ${state.diskMode === 'treemap' ? 'active' : ''}" data-disk-mode="treemap" title="Mapa visual proporcional de bloques (Treemap)">
                     Mapa visual
                 </button>
@@ -445,7 +473,7 @@ export function renderDisksMain() {
 
     const visibleItems = filtered.slice(0, state.visibleLimit);
     const hasMore = filtered.length > state.visibleLimit;
-    const isSpecialMode = state.diskMode !== 'browse';
+    const isSpecialMode = state.diskMode !== 'browse' || (state.globalSearch && state.searchQuery.trim().length > 0);
 
     const rowsHtml = visibleItems
         .map((item) => {
@@ -459,7 +487,7 @@ export function renderDisksMain() {
                 state.diskMode === 'old' && item.modTime
                     ? ` · ${new Date(item.modTime * 1000).toISOString().slice(0, 10)}`
                     : '';
-            const canDrill = item.isDir && state.diskMode === 'browse';
+            const canDrill = item.isDir && state.diskMode === 'browse' && !state.globalSearch;
             const deltaHtml =
                 item.hasDelta && Math.abs(item.deltaBytes) >= 1024 * 1024
                     ? `<span class="delta-pill ${item.deltaBytes > 0 ? 'up' : 'down'}" title="Cambio respecto al escaneo anterior">${formatSignedBytes(item.deltaBytes)}</span>`
@@ -552,7 +580,26 @@ export function bindDisksEvents() {
         searchInput.addEventListener('input', (e) => {
             state.searchQuery = e.target.value;
             state.visibleLimit = PAGE_SIZE;
-            triggerRender();
+            if (state.globalSearch || state.searchQuery.trim().startsWith('*.')) {
+                if (!state.globalSearch && state.searchQuery.trim().startsWith('*.')) {
+                    state.globalSearch = true;
+                }
+                scheduleGlobalSearch();
+            } else {
+                triggerRender();
+            }
+        });
+    }
+
+    const toggleGlobalBtn = document.getElementById('btn-toggle-global');
+    if (toggleGlobalBtn) {
+        toggleGlobalBtn.addEventListener('click', () => {
+            state.globalSearch = !state.globalSearch;
+            if (state.globalSearch && state.searchQuery.trim()) {
+                scheduleGlobalSearch();
+            } else {
+                triggerRender();
+            }
         });
     }
 

@@ -58,6 +58,8 @@ export function GetSavedSnapshots():Promise<Record<string, main.DiskSnapshot>>;
 
 export function GetStartupItems():Promise<main.StartupListResult>;
 
+export function GetStoreApps():Promise<main.StoreAppsResult>;
+
 export function GetSystemSpace():Promise<main.SystemSpaceReport>;
 
 export function InstallAppUpdate(arg1:string,arg2:string,arg3:string):Promise<main.UpgradeResult>;
@@ -104,6 +106,8 @@ export function ScanJunk():Promise<main.JunkScanResult>;
 
 export function SearchCatalogDrivers(arg1:Array<main.ProblemDevice>,arg2:Array<main.DriverInfo>):Promise<Record<string, main.CatalogDriverMatch>>;
 
+export function SearchGlobal(arg1:string,arg2:number):Promise<Array<main.ItemView>>;
+
 export function SelectFolder():Promise<string>;
 
 export function SetHibernation(arg1:boolean):Promise<main.UpgradeResult>;
@@ -117,6 +121,8 @@ export function ToggleStartupItem(arg1:string,arg2:string,arg3:boolean):Promise<
 export function TrashFiles(arg1:Array<string>):Promise<main.CleanResult>;
 
 export function UninstallApp(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.UpgradeResult>;
+
+export function UninstallStoreApp(arg1:string,arg2:string):Promise<main.UpgradeResult>;
 
 export function UpdateSingleDeviceInApp(arg1:main.SingleDeviceUpdateRequest):Promise<main.UpgradeResult>;
 

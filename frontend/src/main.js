@@ -39,6 +39,7 @@ import {
 } from './views/junk';
 import {
     runAppsCheck,
+    runStoreAppsCheck,
     runStartupCheck,
     renderAppsMain,
     bindAppsEvents,
@@ -74,6 +75,7 @@ export function switchToTab(next) {
         else render();
     } else if (next === 'apps') {
         if (state.appsSubTab === 'startup' && !state.startupResult && !state.startupLoading) runStartupCheck();
+        else if (state.appsSubTab === 'store' && !state.storeResult && !state.storeLoading) runStoreAppsCheck();
         else if (!state.appsResult && !state.appsLoading) runAppsCheck();
         else render();
     } else if (next === 'duplicates' && state.view && !state.dupResult && !state.dupScanning && !state.scanning) {
@@ -133,7 +135,7 @@ function renderTopbar() {
         const busy = state.junkScanning || state.junkCleaning || state.devScanning || state.devCleaning || state.sysSpaceLoading;
         rightActions = `<button id="btn-rescan-junk" class="btn" ${busy ? 'disabled' : ''}>Re-analizar</button>`;
     } else if (state.activeTab === 'apps') {
-        rightActions = `<button id="btn-rescan-apps" class="btn" ${state.appsLoading || state.startupLoading ? 'disabled' : ''}>Actualizar lista</button>`;
+        rightActions = `<button id="btn-rescan-apps" class="btn" ${state.appsLoading || state.storeLoading || state.startupLoading ? 'disabled' : ''}>Actualizar lista</button>`;
     } else if (state.activeTab === 'updates') {
         const busy = state.swScanning || state.drvScanning || Boolean(state.swUpgradingId);
         rightActions = `<button id="btn-rescan-updates" class="btn" ${busy ? 'disabled' : ''}>Re-analizar</button>`;
@@ -206,6 +208,7 @@ function render() {
     const preserveIds = new Set([
         'search-input',
         'apps-search-input',
+        'store-search-input',
         'proc-search-input',
         'ports-search-input',
         'drv-search-input',
@@ -303,6 +306,7 @@ function bindGlobalAndViewEvents() {
     if (rescanAppsBtn) {
         rescanAppsBtn.addEventListener('click', () => {
             if (state.appsSubTab === 'startup') runStartupCheck();
+            else if (state.appsSubTab === 'store') runStoreAppsCheck();
             else runAppsCheck();
         });
     }

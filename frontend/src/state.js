@@ -23,6 +23,8 @@ export const state = {
     view: null,
     error: '',
     searchQuery: '',
+    globalSearch: false,
+    globalResults: null,
     onlyFolders: false,
     diskMode: 'browse', // 'browse' | 'treemap' | 'top100' | 'old' | 'empty'
     topFiles: null,
@@ -127,7 +129,7 @@ export const state = {
     portsToast: '',
 
     // Uninstaller & Startup (Programas)
-    appsSubTab: 'installed', // 'installed' | 'startup'
+    appsSubTab: 'installed', // 'installed' | 'store' | 'startup'
     appsLoading: false,
     appsResult: null,
     appsError: '',
@@ -138,6 +140,13 @@ export const state = {
     appConfirmTarget: null,
     leftoversAppName: '',
     leftoversItems: [],
+
+    storeLoading: false,
+    storeResult: null,
+    storeError: '',
+    storeQuery: '',
+    storeRemovingPkg: '',
+    storeToast: '',
 
     startupLoading: false,
     startupResult: null,

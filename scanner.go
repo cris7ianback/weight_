@@ -808,3 +808,88 @@ func (r *ScanResult) GetEmptyDirs(limit int) []ItemView {
 	collect(r.Root)
 	return empty
 }
+
+// SearchGlobal searches all files and directories in the scanned tree by name substring or wildcard (*.mp4).
+func (r *ScanResult) SearchGlobal(query string, limit int) []ItemView {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return []ItemView{}
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+
+	isExtGlob := strings.HasPrefix(q, "*.")
+	extTarget := ""
+	if isExtGlob {
+		extTarget = q[1:]
+	}
+	hasWildcard := !isExtGlob && (strings.Contains(q, "*") || strings.Contains(q, "?"))
+
+	matches := func(name string) bool {
+		lower := strings.ToLower(name)
+		if isExtGlob {
+			return strings.HasSuffix(lower, extTarget)
+		}
+		if hasWildcard {
+			ok, _ := filepath.Match(q, lower)
+			return ok
+		}
+		return strings.Contains(lower, q)
+	}
+
+	var found []ItemView
+	rootSize := r.Root.TotalSize
+
+	var walk func(n *DirNode)
+	walk = func(n *DirNode) {
+		if n != r.Root && matches(n.Name) {
+			found = append(found, ItemView{
+				Name:      n.Name,
+				Path:      n.Path,
+				Size:      n.TotalSize,
+				IsDir:     true,
+				FileCount: n.FileCount,
+				DirCount:  n.DirCount,
+				ModTime:   n.ModTime,
+			})
+		}
+		for _, f := range n.Files {
+			if matches(f.Name) {
+				found = append(found, ItemView{
+					Name:      f.Name,
+					Path:      filepath.Join(n.Path, f.Name),
+					Size:      f.Size,
+					IsDir:     false,
+					FileCount: 1,
+					ModTime:   f.ModTime,
+				})
+			}
+		}
+		for _, sub := range n.Subdirs {
+			walk(sub)
+		}
+	}
+	walk(r.Root)
+
+	sort.Slice(found, func(i, j int) bool {
+		return found[i].Size > found[j].Size
+	})
+	if len(found) > limit {
+		found = found[:limit]
+	}
+
+	maxSz := int64(0)
+	if len(found) > 0 {
+		maxSz = found[0].Size
+	}
+	for i := range found {
+		if maxSz > 0 {
+			found[i].PercentOfParent = (float64(found[i].Size) / float64(maxSz)) * 100
+		}
+		if rootSize > 0 {
+			found[i].PercentOfRoot = (float64(found[i].Size) / float64(rootSize)) * 100
+		}
+	}
+	return found
+}
