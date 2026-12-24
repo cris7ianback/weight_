@@ -76,6 +76,8 @@ fun StorageScreen(
     previousSnapshot: Map<String, Long>,
     currentPath: String,
     storageTotals: Triple<Long, Long, Long>,
+    isPro: Boolean,
+    onRequestPro: () -> Unit,
     onStartScan: () -> Unit,
     onNavigateFolder: (String) -> Unit,
     onDeleteItems: (List<String>) -> Unit,
@@ -269,10 +271,13 @@ fun StorageScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DiskViewMode.entries.forEach { m ->
+                val locked = m == DiskViewMode.TREEMAP && !isPro
                 FilterChip(
                     selected = mode == m,
-                    onClick = { mode = m },
-                    label = { Text(m.label, fontSize = 12.sp) },
+                    onClick = {
+                        if (locked) onRequestPro() else mode = m
+                    },
+                    label = { Text(if (locked) "${m.label} · Pro" else m.label, fontSize = 12.sp) },
                 )
             }
         }

@@ -27,11 +27,14 @@ fun JunkScreen(
     scanResult: ScanResult?,
     junkScanning: Boolean,
     junkReport: AndroidJunkReport?,
+    isPro: Boolean,
+    onRequestPro: () -> Unit,
     onScanJunk: () -> Unit,
     onCleanPaths: (List<String>) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val proCategoryIds = remember { setOf("screenshots", "giant_videos", "messaging") }
     var selected by remember(junkReport) {
         mutableStateOf(
             junkReport?.categories
@@ -131,7 +134,8 @@ fun JunkScreen(
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(junkReport.categories, key = { it.id }) { cat ->
                 val isExp = cat.id in expanded
-                val allChecked = cat.items.all { it.path in selected }
+                val isLocked = !isPro && cat.id in proCategoryIds
+                val allChecked = !isLocked && cat.items.all { it.path in selected }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -145,8 +149,12 @@ fun JunkScreen(
                         Checkbox(
                             checked = allChecked,
                             onCheckedChange = { checked ->
-                                val paths = cat.items.map { it.path }.toSet()
-                                selected = if (checked) selected + paths else selected - paths
+                                if (isLocked) {
+                                    onRequestPro()
+                                } else {
+                                    val paths = cat.items.map { it.path }.toSet()
+                                    selected = if (checked) selected + paths else selected - paths
+                                }
                             },
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -157,13 +165,13 @@ fun JunkScreen(
                                 Text(cat.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Surface(
                                     shape = RoundedCornerShape(99.dp),
-                                    border = BorderStroke(1.dp, if (cat.isSafe) cs.outline else Color(0xFFD4A359)),
+                                    border = BorderStroke(1.dp, if (isLocked) cs.primary else if (cat.isSafe) cs.outline else Color(0xFFD4A359)),
                                     color = Color.Transparent,
                                 ) {
                                     Text(
-                                        if (cat.isSafe) "Seguro" else "Revisar",
+                                        if (isLocked) "Pro" else if (cat.isSafe) "Seguro" else "Revisar",
                                         fontSize = 10.sp,
-                                        color = if (cat.isSafe) cs.onSurfaceVariant else Color(0xFFD4A359),
+                                        color = if (isLocked) cs.primary else if (cat.isSafe) cs.onSurfaceVariant else Color(0xFFD4A359),
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
                                 }
@@ -183,7 +191,7 @@ fun JunkScreen(
 
                     if (isExp) {
                         cat.items.take(60).forEach { it ->
-                            val checked = it.path in selected
+                            val checked = !isLocked && it.path in selected
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -193,7 +201,11 @@ fun JunkScreen(
                                 Checkbox(
                                     checked = checked,
                                     onCheckedChange = { c ->
-                                        selected = if (c) selected + it.path else selected - it.path
+                                        if (isLocked) {
+                                            onRequestPro()
+                                        } else {
+                                            selected = if (c) selected + it.path else selected - it.path
+                                        }
                                     },
                                 )
                                 Column(

@@ -55,6 +55,8 @@ fun DuplicatesScreen(
     scanResult: ScanResult?,
     dupScanning: Boolean,
     dupResult: DuplicateScanResult?,
+    isPro: Boolean,
+    onRequestPro: () -> Unit,
     onFindDuplicates: () -> Unit,
     onDeletePaths: (List<String>) -> Unit,
 ) {
@@ -135,15 +137,19 @@ fun DuplicatesScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val auto = mutableSetOf<String>()
-                            for (g in visibleGroups) {
-                                g.files.drop(1).forEach { auto.add(it.path) }
+                            if (!isPro) {
+                                onRequestPro()
+                            } else {
+                                val auto = mutableSetOf<String>()
+                                for (g in visibleGroups) {
+                                    g.files.drop(1).forEach { auto.add(it.path) }
+                                }
+                                selected = auto
                             }
-                            selected = auto
                         },
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text("Conservar 1 de c/u", fontSize = 12.sp)
+                        Text(if (isPro) "Conservar 1 de c/u" else "Conservar 1 de c/u · Pro", fontSize = 12.sp)
                     }
                     Button(
                         onClick = { showConfirm = true },
@@ -391,6 +397,11 @@ fun HardwareScreen(
     loading: Boolean,
     report: DeviceHardwareReport?,
     isWideScreen: Boolean,
+    isPlayStore: Boolean,
+    isPro: Boolean,
+    proPriceLabel: String,
+    onRequestPro: () -> Unit,
+    onRestorePro: () -> Unit,
     appUpdate: AndroidAppUpdate?,
     checkingUpdate: Boolean,
     updatingApk: Boolean,
@@ -487,45 +498,81 @@ fun HardwareScreen(
             cards.forEach { card -> card(Modifier.fillMaxWidth()) }
         }
 
-        // Weight App Version & Manual Update Card
+        // Weight App Version / Pro Card (Play Store) or GitHub Self-Updater Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = cs.surface,
             border = BorderStroke(1.dp, cs.outline),
             shape = RoundedCornerShape(10.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("WEIGHT PARA ANDROID", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
-                    Text("Versión actual v${AppUpdater.CURRENT_VERSION}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    val statusText = when {
-                        updatingApk -> "Descargando actualización... $updateProgress%"
-                        checkingUpdate -> "Buscando actualizaciones en GitHub..."
-                        appUpdate?.updateAvailable == true -> "Nueva versión v${appUpdate.latestVersion} lista para instalar"
-                        appUpdate != null -> "Estás en la última versión disponible"
-                        else -> "Pulsa para comprobar si hay una nueva versión"
+            if (isPlayStore) {
+                Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("WEIGHT PARA ANDROID · v${AppUpdater.CURRENT_VERSION}", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+                        Text(
+                            if (isPro) "Weight Pro activo" else "Versión gratuita",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (isPro) "Todas las herramientas desbloqueadas de por vida."
+                            else "Desbloquea Treemap, limpieza 1-toque y limpiador de galería ($proPriceLabel).",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                        )
                     }
-                    Text(statusText, fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    if (!isPro) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Button(onClick = onRequestPro, shape = RoundedCornerShape(8.dp)) {
+                                Text("Ir a Pro", fontSize = 12.sp)
+                            }
+                            TextButton(onClick = onRestorePro) {
+                                Text("Restaurar", fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
-                if (appUpdate?.updateAvailable == true) {
-                    Button(
-                        onClick = onInstallUpdate,
-                        enabled = !updatingApk,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(if (updatingApk) "$updateProgress%" else "Actualizar", fontSize = 12.sp)
+            } else {
+                Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("WEIGHT PARA ANDROID", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+                        Text("Versión actual v${AppUpdater.CURRENT_VERSION}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        val statusText = when {
+                            updatingApk -> "Descargando actualización... $updateProgress%"
+                            checkingUpdate -> "Buscando actualizaciones en GitHub..."
+                            appUpdate?.updateAvailable == true -> "Nueva versión v${appUpdate.latestVersion} lista para instalar"
+                            appUpdate != null -> "Estás en la última versión disponible"
+                            else -> "Pulsa para comprobar si hay una nueva versión"
+                        }
+                        Text(statusText, fontSize = 12.sp, color = cs.onSurfaceVariant)
                     }
-                } else {
-                    OutlinedButton(
-                        onClick = onCheckUpdate,
-                        enabled = !checkingUpdate,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(if (checkingUpdate) "Buscando..." else "Buscar actualización", fontSize = 12.sp)
+                    if (appUpdate?.updateAvailable == true) {
+                        Button(
+                            onClick = onInstallUpdate,
+                            enabled = !updatingApk,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(if (updatingApk) "$updateProgress%" else "Actualizar", fontSize = 12.sp)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            enabled = !checkingUpdate,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(if (checkingUpdate) "Buscando..." else "Buscar actualización", fontSize = 12.sp)
+                        }
                     }
                 }
             }

@@ -12,8 +12,20 @@ android {
         applicationId = "com.cris7ianback.weight"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.0"
+    }
+
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("Boolean", "IS_PLAY_STORE", "false")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("Boolean", "IS_PLAY_STORE", "true")
+        }
     }
 
     signingConfigs {
@@ -46,6 +58,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -61,4 +74,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Google Play Billing v7 for one-time "Weight Pro" unlock
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 }

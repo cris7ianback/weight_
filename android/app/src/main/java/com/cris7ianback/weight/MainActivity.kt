@@ -1,6 +1,7 @@
 package com.cris7ianback.weight
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -44,19 +45,28 @@ enum class WeightTab(val label: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    private lateinit var billingManager: BillingManager
+
     private val legacyPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* re-checked on resume */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        billingManager = BillingManager(this)
         enableEdgeToEdge()
         setContent {
             WeightApp(
+                billingManager = billingManager,
                 requestStoragePermission = { requestAllFilesPermission() },
                 checkStoragePermission = { hasAllFilesPermission() },
             )
         }
+    }
+
+    override fun onDestroy() {
+        billingManager.destroy()
+        super.onDestroy()
     }
 
     private fun hasAllFilesPermission(): Boolean {
@@ -94,12 +104,22 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeightApp(
+    billingManager: BillingManager,
     requestStoragePermission: () -> Unit,
     checkStoragePermission: () -> Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val isPro by billingManager.isPro.collectAsState()
+    val proPriceLabel by billingManager.priceLabel.collectAsState()
+    val billingStatus by billingManager.statusMessage.collectAsState()
+    var showProDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPro) {
+        if (isPro) showProDialog = false
+    }
 
     var darkTheme by remember { mutableStateOf(true) }
     var activeTab by remember { mutableStateOf(WeightTab.STORAGE) }
@@ -269,8 +289,10 @@ fun WeightApp(
         if (hasPerm && scanResult == null) startStorageScan()
     }
     LaunchedEffect(Unit) {
-        val upd = AppUpdater.checkForUpdate()
-        if (upd.updateAvailable) appUpdate = upd
+        if (!BuildConfig.IS_PLAY_STORE) {
+            val upd = AppUpdater.checkForUpdate()
+            if (upd.updateAvailable) appUpdate = upd
+        }
     }
 
     // Auto-load tab data when switching tabs
@@ -304,10 +326,22 @@ fun WeightApp(
                             )
                         },
                         actions = {
-                            appUpdate?.let { upd ->
-                                if (upd.updateAvailable && updateDismissed) {
-                                    TextButton(onClick = { updateDismissed = false }) {
-                                        Text("v${upd.latestVersion}", fontSize = 12.sp)
+                            if (BuildConfig.IS_PLAY_STORE && !isPro) {
+                                TextButton(
+                                    onClick = {
+                                        billingManager.clearStatus()
+                                        showProDialog = true
+                                    },
+                                ) {
+                                    Text("Pro", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (!BuildConfig.IS_PLAY_STORE) {
+                                appUpdate?.let { upd ->
+                                    if (upd.updateAvailable && updateDismissed) {
+                                        TextButton(onClick = { updateDismissed = false }) {
+                                            Text("v${upd.latestVersion}", fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }
@@ -365,7 +399,7 @@ fun WeightApp(
 
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         val upd = appUpdate
-                        if (upd != null && upd.updateAvailable && !updateDismissed) {
+                        if (!BuildConfig.IS_PLAY_STORE && upd != null && upd.updateAvailable && !updateDismissed) {
                             val cs = MaterialTheme.colorScheme
                             Surface(
                                 color = cs.surface,
@@ -434,6 +468,10 @@ fun WeightApp(
                         }
 
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            val openProDialog = {
+                                billingManager.clearStatus()
+                                showProDialog = true
+                            }
                             when (activeTab) {
                             WeightTab.STORAGE -> StorageScreen(
                                 hasPermission = hasPerm,
@@ -444,6 +482,8 @@ fun WeightApp(
                                 previousSnapshot = prevSnapshot,
                                 currentPath = currentPath,
                                 storageTotals = storageTotals,
+                                isPro = isPro,
+                                onRequestPro = openProDialog,
                                 onStartScan = { startStorageScan() },
                                 onNavigateFolder = { currentPath = it },
                                 onDeleteItems = { paths ->
@@ -457,6 +497,8 @@ fun WeightApp(
                                 scanResult = scanResult,
                                 junkScanning = junkScanning,
                                 junkReport = junkReport,
+                                isPro = isPro,
+                                onRequestPro = openProDialog,
                                 onScanJunk = { startJunkScan() },
                                 onCleanPaths = { paths ->
                                     scope.launch {
@@ -469,6 +511,8 @@ fun WeightApp(
                                 scanResult = scanResult,
                                 dupScanning = dupScanning,
                                 dupResult = dupResult,
+                                isPro = isPro,
+                                onRequestPro = openProDialog,
                                 onFindDuplicates = { startDupScan() },
                                 onDeletePaths = { paths ->
                                     scope.launch {
@@ -485,6 +529,11 @@ fun WeightApp(
                                 loading = hwLoading,
                                 report = hwReport,
                                 isWideScreen = isWideScreen,
+                                isPlayStore = BuildConfig.IS_PLAY_STORE,
+                                isPro = isPro,
+                                proPriceLabel = proPriceLabel,
+                                onRequestPro = openProDialog,
+                                onRestorePro = { billingManager.restorePurchases() },
                                 appUpdate = appUpdate,
                                 checkingUpdate = checkingUpdate,
                                 updatingApk = updatingApk,
@@ -496,6 +545,18 @@ fun WeightApp(
                         }
                     }
                 }
+            }
+            if (showProDialog && !isPro) {
+                ProUpgradeDialog(
+                    priceLabel = proPriceLabel,
+                    statusMessage = billingStatus,
+                    onPurchase = {
+                        val act = context as? Activity
+                        if (act != null) billingManager.launchPurchase(act)
+                    },
+                    onRestore = { billingManager.restorePurchases() },
+                    onDismiss = { showProDialog = false },
+                )
             }
         }
     }

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidad — Weight</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0a0a0c;
+      --surface: #111114;
+      --border: #232329;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #fafafa;
+        --surface: #ffffff;
+        --border: #e4e4e7;
+        --text: #18181b;
+        --muted: #52525b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px 28px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; letter-spacing: -0.02em; }
+    h2 { margin-top: 26px; font-size: 1.05rem; letter-spacing: -0.01em; }
+    p, li { color: var(--muted); font-size: 0.95rem; }
+    strong { color: var(--text); }
+    .meta { font-size: 0.85rem; color: var(--muted); margin-bottom: 24px; }
+    hr { border: 0; border-top: 1px solid var(--border); margin: 28px 0; }
+    a { color: var(--text); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidad — Weight</h1>
+    <p class="meta">Última actualización: 2026 · Aplicación: Weight (com.cris7ianback.weight)</p>
+
+    <p>
+      <strong>Weight</strong> es un analizador de almacenamiento y limpiador minimalista diseñado con un principio estricto:
+      <strong>tus archivos y datos nunca salen de tu dispositivo</strong>.
+    </p>
+
+    <h2>1. Recopilación de datos</h2>
+    <p>
+      Weight <strong>no recopila, almacena, vende ni transmite</strong> datos personales, archivos, nombres de carpetas,
+      fotos, videos, listas de aplicaciones instaladas ni telemetría de uso a ningún servidor externo.
+      Todo el análisis de almacenamiento, cálculo de hashes SHA-256 para archivos duplicados, detección de basura y lectura
+      de hardware se ejecuta <strong>100% de forma local</strong> en tu dispositivo.
+    </p>
+
+    <h2>2. Permisos utilizados en Android</h2>
+    <ul>
+      <li>
+        <strong>Acceso a todos los archivos (MANAGE_EXTERNAL_STORAGE / READ_EXTERNAL_STORAGE):</strong>
+        se utiliza exclusivamente para calcular el peso real de cada carpeta, localizar archivos duplicados, identificar
+        archivos temporales y eliminar los elementos que tú selecciones explícitamente.
+      </li>
+      <li>
+        <strong>Consulta de aplicaciones instaladas (QUERY_ALL_PACKAGES):</strong>
+        se utiliza exclusivamente para mostrar tus aplicaciones instaladas ordenadas por tamaño y abrir los ajustes del
+        sistema o el desinstalador nativo de Android cuando lo solicitas.
+      </li>
+    </ul>
+
+    <h2>3. Compras dentro de la aplicación (Google Play)</h2>
+    <p>
+      En la versión distribuida a través de Google Play Store, el desbloqueo opcional de pago único
+      <strong>Weight Pro</strong> se procesa íntegramente mediante <strong>Google Play Billing</strong>.
+      Weight no tiene acceso a tu tarjeta de crédito ni a tus datos de facturación; únicamente recibe de Google Play la
+      confirmación de compra para activar las funciones Pro en tu cuenta.
+    </p>
+
+    <h2>4. Publicidad y rastreadores</h2>
+    <p>
+      Weight <strong>no contiene anuncios</strong>, SDKs de seguimiento publicitario ni analíticas de terceros.
+    </p>
+
+    <h2>5. Contacto</h2>
+    <p>
+      Si tienes preguntas sobre esta política de privacidad, puedes abrir un issue en el repositorio oficial:
+      <a href="https://github.com/cris7ianback/weight_">github.com/cris7ianback/weight_</a>.
+    </p>
+
+    <hr />
+
+    <h1>Privacy Policy — Weight (English Summary)</h1>
+    <p>
+      <strong>Weight</strong> (<code>com.cris7ianback.weight</code>) is an offline storage analyzer and cleaner.
+      All file scanning, SHA-256 duplicate detection, junk analysis, and hardware inspection happen
+      <strong>100% locally on your device</strong>. Weight does not collect, share, or sell personal data, contains no ads
+      and no third-party tracking SDKs.
+    </p>
+    <p>
+      Storage access (<code>MANAGE_EXTERNAL_STORAGE</code>) is used strictly to calculate folder sizes, find duplicates, and
+      delete user-selected files. Installed app listing (<code>QUERY_ALL_PACKAGES</code>) is used strictly to display app
+      sizes and open system app info/uninstall dialogs. Optional one-time <strong>Weight Pro</strong> purchases on Google
+      Play are processed exclusively by Google Play Billing.
+    </p>
+  </main>
+</body>
+</html>

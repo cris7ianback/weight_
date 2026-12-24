@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Android APK (GitHub) & AAB (Google Play)
     runs-on: ubuntu-latest
 
     steps:
@@ -38,22 +38,30 @@ jobs:
             echo "ANDROID_KEYSTORE_PATH=$PWD/android/release.keystore" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Android Release APK
+      - name: Build GitHub APK & Google Play AAB
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease --stacktrace
+        run: gradle assembleGithubRelease bundlePlayRelease --stacktrace
 
-      - name: Prepare APK artifact
-        run: cp android/app/build/outputs/apk/release/app-release.apk weight-android.apk
+      - name: Prepare APK and AAB artifacts
+        run: |
+          cp android/app/build/outputs/apk/github/release/app-github-release.apk weight-android.apk
+          cp android/app/build/outputs/bundle/play/release/app-play-release.aab weight-android-play.aab
 
-      - name: Upload APK artifact
+      - name: Upload APK artifact (GitHub edition)
         uses: actions/upload-artifact@v4
         with:
           name: weight-android-apk
           path: weight-android.apk
+
+      - name: Upload AAB artifact (Google Play edition)
+        uses: actions/upload-artifact@v4
+        with:
+          name: weight-android-play-aab
+          path: weight-android-play.aab
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/android-v')
@@ -65,13 +73,14 @@ jobs:
 
             Versión móvil nativa construida con **Kotlin + Jetpack Compose** (diseño minimalista responsive para teléfonos y tablets, con tema Claro/Oscuro).
 
-            ### Qué incluye
-            - **Espacio**: analizador de carpetas más pesadas, navegación instantánea por subcarpetas, desglose por tipo de archivo, **Top 100**, **Olvidados (+6 meses)**, **Carpetas vacías** y búsqueda global (`*.mp4`, `*.apk`).
-            - **Repetidos**: detector exacto en 3 etapas (tamaño → hash parcial → SHA-256) con botón **Conservar 1 de c/u**.
-            - **Apps**: lista de aplicaciones instaladas con iconos reales, tamaño de APK, acceso rápido a Info/Caché y desinstalador.
-            - **Hardware**: modelo, Android/parche de seguridad, RAM y almacenamiento en vivo, batería (temperatura, voltaje y salud), CPU y pantalla (resolución/Hz).
+            ### Novedades en esta versión
+            - **Dos ediciones compiladas automáticamente**:
+              - **`weight-android.apk`** (Edición GitHub): 100% desbloqueada + auto-actualizador directo desde GitHub.
+              - **`weight-android-play.aab`** (Edición Google Play): lista para subir a Play Console, sin `REQUEST_INSTALL_PACKAGES` y con **Google Play Billing v7** integrado para el desbloqueo único **Weight Pro**.
+            - **Política de privacidad** lista en `docs/privacy-policy.html`.
 
-            ### Cómo instalar en tu teléfono
+            ### Cómo instalar en tu teléfono (Edición GitHub)
             Descarga **`weight-android.apk`** abajo, ábrelo desde tu celular y permite *"Instalar apps desconocidas"* si Android lo solicita.
           files: |
             weight-android.apk
+            weight-android-play.aab
