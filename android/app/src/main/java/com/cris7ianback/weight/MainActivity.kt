@@ -1,0 +1,326 @@
+package com.cris7ianback.weight
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.cris7ianback.weight.core.*
+import com.cris7ianback.weight.ui.*
+import kotlinx.coroutines.launch
+
+enum class WeightTab(val label: String, val icon: ImageVector) {
+    STORAGE("Espacio", Icons.Outlined.Storage),
+    DUPLICATES("Repetidos", Icons.Outlined.FileCopy),
+    APPS("Apps", Icons.Outlined.Apps),
+    HARDWARE("Hardware", Icons.Outlined.Memory),
+}
+
+class MainActivity : ComponentActivity() {
+    private val legacyPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { /* re-checked on resume */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            WeightApp(
+                requestStoragePermission = { requestAllFilesPermission() },
+                checkStoragePermission = { hasAllFilesPermission() },
+            )
+        }
+    }
+
+    private fun hasAllFilesPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestAllFilesPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            legacyPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                )
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WeightApp(
+    requestStoragePermission: () -> Unit,
+    checkStoragePermission: () -> Boolean,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var darkTheme by remember { mutableStateOf(true) }
+    var activeTab by remember { mutableStateOf(WeightTab.STORAGE) }
+    var hasPerm by remember { mutableStateOf(checkStoragePermission()) }
+
+    // Storage state
+    var storageTotals by remember { mutableStateOf(DeviceInspector.getStorageStats()) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanProgress by remember { mutableStateOf<ScanProgress?>(null) }
+    var scanResult by remember { mutableStateOf<ScanResult?>(null) }
+    var currentPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+
+    // Duplicates state
+    var dupScanning by remember { mutableStateOf(false) }
+    var dupResult by remember { mutableStateOf<DuplicateScanResult?>(null) }
+
+    // Apps state
+    var appsLoading by remember { mutableStateOf(false) }
+    var appsList by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+
+    // Hardware state
+    var hwLoading by remember { mutableStateOf(false) }
+    var hwReport by remember { mutableStateOf<DeviceHardwareReport?>(null) }
+
+    fun startStorageScan() {
+        if (scanning || !hasPerm) return
+        scope.launch {
+            scanning = true
+            dupResult = null
+            storageTotals = DeviceInspector.getStorageStats()
+            val root = Environment.getExternalStorageDirectory()
+            currentPath = root.absolutePath
+            try {
+                val res = StorageScanner.scan(root) { p -> scanProgress = p }
+                scanResult = res
+                currentPath = res.root.path
+            } finally {
+                scanning = false
+                scanProgress = null
+            }
+        }
+    }
+
+    fun startDupScan() {
+        val sr = scanResult ?: return
+        if (dupScanning) return
+        scope.launch {
+            dupScanning = true
+            try {
+                dupResult = DuplicateFinder.find(sr)
+            } finally {
+                dupScanning = false
+            }
+        }
+    }
+
+    fun loadApps() {
+        if (appsLoading) return
+        scope.launch {
+            appsLoading = true
+            try {
+                appsList = DeviceInspector.getInstalledUserApps(context)
+            } finally {
+                appsLoading = false
+            }
+        }
+    }
+
+    fun loadHardware() {
+        if (hwLoading) return
+        scope.launch {
+            hwLoading = true
+            try {
+                hwReport = DeviceInspector.getHardwareReport(context)
+            } finally {
+                hwLoading = false
+            }
+        }
+    }
+
+    // Re-check permission & refresh apps when returning from Android Settings / uninstall dialog
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowPerm = checkStoragePermission()
+                val gained = !hasPerm && nowPerm
+                hasPerm = nowPerm
+                storageTotals = DeviceInspector.getStorageStats()
+                if (gained && scanResult == null) startStorageScan()
+                if (activeTab == WeightTab.APPS && appsList.isNotEmpty()) loadApps()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    // Auto-start scan when permission is already granted
+    LaunchedEffect(hasPerm) {
+        if (hasPerm && scanResult == null) startStorageScan()
+    }
+
+    // Auto-load tab data when switching tabs
+    LaunchedEffect(activeTab) {
+        when (activeTab) {
+            WeightTab.DUPLICATES -> if (scanResult != null && dupResult == null) startDupScan()
+            WeightTab.APPS -> if (appsList.isEmpty()) loadApps()
+            WeightTab.HARDWARE -> if (hwReport == null) loadHardware()
+            WeightTab.STORAGE -> Unit
+        }
+    }
+
+    WeightTheme(darkTheme = darkTheme) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideScreen = maxWidth >= 600.dp
+
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                        title = {
+                            Text(
+                                text = "Weight · ${activeTab.label}",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = {
+                                    when (activeTab) {
+                                        WeightTab.STORAGE -> startStorageScan()
+                                        WeightTab.DUPLICATES -> startDupScan()
+                                        WeightTab.APPS -> loadApps()
+                                        WeightTab.HARDWARE -> loadHardware()
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Actualizar")
+                            }
+                            IconButton(onClick = { darkTheme = !darkTheme }) {
+                                Icon(
+                                    imageVector = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                    contentDescription = "Cambiar tema",
+                                )
+                            }
+                        },
+                    )
+                },
+                bottomBar = {
+                    if (!isWideScreen) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            WeightTab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    if (isWideScreen) {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                            Spacer(Modifier.height(8.dp))
+                            WeightTab.entries.forEach { tab ->
+                                NavigationRailItem(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        when (activeTab) {
+                            WeightTab.STORAGE -> StorageScreen(
+                                hasPermission = hasPerm,
+                                onRequestPermission = requestStoragePermission,
+                                scanning = scanning,
+                                progress = scanProgress,
+                                scanResult = scanResult,
+                                currentPath = currentPath,
+                                storageTotals = storageTotals,
+                                onStartScan = { startStorageScan() },
+                                onNavigateFolder = { currentPath = it },
+                                onDeleteItems = { paths ->
+                                    scope.launch {
+                                        StorageScanner.deletePaths(paths)
+                                        startStorageScan()
+                                    }
+                                },
+                            )
+                            WeightTab.DUPLICATES -> DuplicatesScreen(
+                                scanResult = scanResult,
+                                dupScanning = dupScanning,
+                                dupResult = dupResult,
+                                onFindDuplicates = { startDupScan() },
+                                onDeletePaths = { paths ->
+                                    scope.launch {
+                                        StorageScanner.deletePaths(paths)
+                                        startStorageScan()
+                                    }
+                                },
+                            )
+                            WeightTab.APPS -> AppsScreen(
+                                loading = appsLoading,
+                                apps = appsList,
+                            )
+                            WeightTab.HARDWARE -> HardwareScreen(
+                                loading = hwLoading,
+                                report = hwReport,
+                                isWideScreen = isWideScreen,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

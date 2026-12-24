@@ -1,0 +1,442 @@
+package com.cris7ianback.weight.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cris7ianback.weight.core.*
+
+@Composable
+fun DuplicatesScreen(
+    scanResult: ScanResult?,
+    dupScanning: Boolean,
+    dupResult: DuplicateScanResult?,
+    onFindDuplicates: () -> Unit,
+    onDeletePaths: (List<String>) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var selected by remember(dupResult) { mutableStateOf(setOf<String>()) }
+    var showConfirm by remember { mutableStateOf(false) }
+
+    if (scanResult == null) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("Primero escanea el almacenamiento en la pestaña Espacio.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+        }
+        return
+    }
+
+    if (dupScanning) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                Text("Comparando archivos (SHA-256)...", fontSize = 13.sp, color = cs.onSurfaceVariant)
+            }
+        }
+        return
+    }
+
+    if (dupResult == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Button(onClick = onFindDuplicates, shape = RoundedCornerShape(8.dp)) {
+                Text("Buscar archivos repetidos")
+            }
+        }
+        return
+    }
+
+    if (dupResult.groups.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("Sin archivos repetidos (>10 KB).", color = cs.onSurfaceVariant, fontSize = 14.sp)
+        }
+        return
+    }
+
+    val selectedBytes = remember(dupResult, selected) {
+        var sum = 0L
+        for (g in dupResult.groups) {
+            for (f in g.files) {
+                if (f.path in selected) sum += g.size
+            }
+        }
+        sum
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            color = cs.surface,
+            border = BorderStroke(1.dp, cs.outline),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Espacio desperdiciado en repetidos", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(
+                    formatBytes(dupResult.totalWastedBytes),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    "${dupResult.totalGroups} grupos · ${dupResult.totalExtraFiles} copias extra",
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val auto = mutableSetOf<String>()
+                            for (g in dupResult.groups) {
+                                g.files.drop(1).forEach { auto.add(it.path) }
+                            }
+                            selected = auto
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("Conservar 1 de c/u", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { showConfirm = true },
+                        enabled = selected.isNotEmpty(),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("Eliminar (${formatBytes(selectedBytes)})", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(dupResult.groups, key = { it.id }) { g ->
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${g.files.first().name} (×${g.files.size})",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            formatBytes(g.wastedBytes),
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    g.files.forEachIndexed { idx, f ->
+                        val isChecked = f.path in selected
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + f.path else selected - f.path
+                                },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (idx == 0) "${f.name} · Original" else f.name,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    f.dirPath.removePrefix("/storage/emulated/0").ifEmpty { "/" },
+                                    fontSize = 11.sp,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = cs.outline)
+            }
+        }
+    }
+
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text("Eliminar copias repetidas") },
+            text = { Text("Se eliminarán ${selected.size} archivos (${formatBytes(selectedBytes)}) permanentemente.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeletePaths(selected.toList())
+                        selected = emptySet()
+                        showConfirm = false
+                    },
+                ) {
+                    Text("Eliminar", color = cs.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirm = false }) { Text("Cancelar") }
+            },
+        )
+    }
+}
+
+@Composable
+fun AppsScreen(
+    loading: Boolean,
+    apps: List<InstalledAppInfo>,
+) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var sortByName by remember { mutableStateOf(false) }
+
+    if (loading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+        }
+        return
+    }
+
+    val filtered = remember(apps, query, sortByName) {
+        val q = query.trim()
+        val base = if (q.isEmpty()) apps else apps.filter {
+            it.name.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+        }
+        if (sortByName) base.sortedBy { it.name.lowercase() } else base.sortedByDescending { it.apkSizeBytes }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Buscar app (${apps.size})...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(
+                selected = !sortByName,
+                onClick = { sortByName = false },
+                label = { Text("Peso", fontSize = 12.sp) },
+            )
+            FilterChip(
+                selected = sortByName,
+                onClick = { sortByName = true },
+                label = { Text("A–Z", fontSize = 12.sp) },
+            )
+        }
+
+        HorizontalDivider(color = cs.outline)
+
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(filtered, key = { it.packageName }) { app ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(cs.surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (app.icon != null) {
+                            Image(
+                                bitmap = app.icon.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        } else {
+                            Text(app.name.take(1).uppercase(), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(app.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "v${app.version} · ${formatBytes(app.apkSizeBytes)}",
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${app.packageName}")
+                            }
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = "Info / Caché", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_DELETE).apply {
+                                data = Uri.parse("package:${app.packageName}")
+                            }
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Desinstalar", tint = cs.error, modifier = Modifier.size(18.dp))
+                    }
+                }
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
+            }
+        }
+    }
+}
+
+@Composable
+fun HardwareScreen(
+    loading: Boolean,
+    report: DeviceHardwareReport?,
+    isWideScreen: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    if (loading || report == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+        }
+        return
+    }
+
+    val ramPct = if (report.totalRamBytes > 0) (report.usedRamBytes.toFloat() / report.totalRamBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val stPct = if (report.totalStorageBytes > 0) (report.usedStorageBytes.toFloat() / report.totalStorageBytes.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val cards = listOf<@Composable (Modifier) -> Unit>(
+        { mod ->
+            HwCard(mod, "DISPOSITIVO Y SISTEMA", "${report.manufacturer} ${report.model}",
+                "Android ${report.androidVersion} (API ${report.sdkInt}) · Parche ${report.securityPatch}")
+        },
+        { mod ->
+            HwCard(mod, "PROCESADOR Y PANTALLA", "${report.cpuCores} núcleos · ${report.screenResolution}",
+                "${report.refreshRateHz} Hz · ${report.screenDpi} dpi · ${report.cpuAbis}")
+        },
+        { mod ->
+            HwProgressCard(
+                mod,
+                "MEMORIA RAM",
+                "${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)}",
+                "${formatBytes(report.freeRamBytes)} libres (${(ramPct * 100).toInt()}% usado)",
+                ramPct,
+            )
+        },
+        { mod ->
+            HwProgressCard(
+                mod,
+                "ALMACENAMIENTO",
+                "${formatBytes(report.usedStorageBytes)} / ${formatBytes(report.totalStorageBytes)}",
+                "${formatBytes(report.freeStorageBytes)} libres (${(stPct * 100).toInt()}% usado)",
+                stPct,
+            )
+        },
+        { mod ->
+            HwCard(
+                mod,
+                "BATERÍA",
+                "${report.batteryPercent}% · ${report.batteryStatus}",
+                "Salud: ${report.batteryHealth} · ${String.format("%.1f °C", report.batteryTempC)} · ${String.format("%.2f V", report.batteryVoltageV)}",
+            )
+        },
+    )
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (isWideScreen) {
+            cards.chunked(2).forEach { rowCards ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowCards.forEach { card -> card(Modifier.weight(1f)) }
+                    if (rowCards.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            cards.forEach { card -> card(Modifier.fillMaxWidth()) }
+        }
+    }
+}
+
+@Composable
+private fun HwCard(modifier: Modifier, label: String, value: String, meta: String) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = cs.surface,
+        border = BorderStroke(1.dp, cs.outline),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun HwProgressCard(modifier: Modifier, label: String, value: String, meta: String, progress: Float) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = cs.surface,
+        border = BorderStroke(1.dp, cs.outline),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+                color = cs.primary,
+                trackColor = cs.surfaceVariant,
+            )
+            Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}

@@ -1,0 +1,64 @@
+name: Release Weight Android
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Android Release APK
+        working-directory: android
+        run: gradle assembleRelease --stacktrace
+
+      - name: Prepare APK artifact
+        run: cp android/app/build/outputs/apk/release/app-release.apk weight-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weight-android-apk
+          path: weight-android.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Weight Android ${{ github.ref_name }}
+          body: |
+            ## Weight para Android (${{ github.ref_name }})
+
+            Versión móvil nativa construida con **Kotlin + Jetpack Compose** (diseño minimalista responsive para teléfonos y tablets, con tema Claro/Oscuro).
+
+            ### Qué incluye
+            - **Espacio**: analizador de carpetas más pesadas, navegación instantánea por subcarpetas, desglose por tipo de archivo, **Top 100**, **Olvidados (+6 meses)**, **Carpetas vacías** y búsqueda global (`*.mp4`, `*.apk`).
+            - **Repetidos**: detector exacto en 3 etapas (tamaño → hash parcial → SHA-256) con botón **Conservar 1 de c/u**.
+            - **Apps**: lista de aplicaciones instaladas con iconos reales, tamaño de APK, acceso rápido a Info/Caché y desinstalador.
+            - **Hardware**: modelo, Android/parche de seguridad, RAM y almacenamiento en vivo, batería (temperatura, voltaje y salud), CPU y pantalla (resolución/Hz).
+
+            ### Cómo instalar en tu teléfono
+            Descarga **`weight-android.apk`** abajo, ábrelo desde tu celular y permite *"Instalar apps desconocidas"* si Android lo solicita.
+          files: |
+            weight-android.apk
