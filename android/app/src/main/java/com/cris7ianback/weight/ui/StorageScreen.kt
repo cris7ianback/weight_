@@ -2,6 +2,7 @@ package com.cris7ianback.weight.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,9 +32,36 @@ import com.cris7ianback.weight.core.*
 
 enum class DiskViewMode(val label: String) {
     BROWSE("Carpetas"),
+    TREEMAP("Mapa"),
     TOP100("Top 100"),
     OLD("Olvidados"),
     EMPTY("Vacías"),
+}
+
+private data class TmRect(val item: ItemView, val x: Float, val y: Float, val w: Float, val h: Float)
+
+private fun layoutTreemap(items: List<ItemView>, x: Float = 0f, y: Float = 0f, w: Float = 1f, h: Float = 1f): List<TmRect> {
+    if (items.isEmpty()) return emptyList()
+    if (items.size == 1) return listOf(TmRect(items.first(), x, y, w, h))
+    val total = items.sumOf { it.size.coerceAtLeast(1L) }.toFloat()
+    var acc = 0f
+    var split = 1
+    val half = total / 2f
+    for (i in 0 until items.size - 1) {
+        acc += items[i].size.coerceAtLeast(1L).toFloat()
+        split = i + 1
+        if (acc >= half) break
+    }
+    val ratio = (acc / total).coerceIn(0.05f, 0.95f)
+    val first = items.subList(0, split)
+    val second = items.subList(split, items.size)
+    return if (w >= h) {
+        val w1 = w * ratio
+        layoutTreemap(first, x, y, w1, h) + layoutTreemap(second, x + w1, y, w - w1, h)
+    } else {
+        val h1 = h * ratio
+        layoutTreemap(first, x, y, w, h1) + layoutTreemap(second, x, y + h1, w, h - h1)
+    }
 }
 
 @Composable
@@ -42,6 +71,7 @@ fun StorageScreen(
     scanning: Boolean,
     progress: ScanProgress?,
     scanResult: ScanResult?,
+    previousSnapshot: Map<String, Long>,
     currentPath: String,
     storageTotals: Triple<Long, Long, Long>,
     onStartScan: () -> Unit,
@@ -105,7 +135,7 @@ fun StorageScreen(
                 }
             } else {
                 when (mode) {
-                    DiskViewMode.BROWSE -> scanResult.buildFolderView(currentPath).second
+                    DiskViewMode.BROWSE, DiskViewMode.TREEMAP -> scanResult.buildFolderView(currentPath).second
                     DiskViewMode.TOP100 -> scanResult.getLargestFiles(100)
                     DiskViewMode.OLD -> scanResult.getOldLargeFiles(5L * 1024 * 1024, 180, 100)
                     DiskViewMode.EMPTY -> scanResult.getEmptyDirs(200)
@@ -254,8 +284,8 @@ fun StorageScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
 
-        // Breadcrumbs bar (only in browse mode)
-        if (mode == DiskViewMode.BROWSE && breadcrumbs.isNotEmpty()) {
+        // Breadcrumbs bar (in browse & treemap modes)
+        if ((mode == DiskViewMode.BROWSE || mode == DiskViewMode.TREEMAP) && breadcrumbs.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -293,8 +323,64 @@ fun StorageScreen(
 
         HorizontalDivider(color = cs.outline)
 
-        // Main list
-        if (displayItems.isEmpty()) {
+        // Main list or Interactive Treemap
+        if (mode == DiskViewMode.TREEMAP && !searchQuery.trim().startsWith("*.")) {
+            val tmItems = remember(displayItems) { displayItems.filter { it.size > 0L }.take(28) }
+            val rects = remember(tmItems) { layoutTreemap(tmItems) }
+            val shades = listOf(
+                cs.surfaceVariant,
+                cs.surface,
+                cs.surfaceVariant.copy(alpha = 0.72f),
+                cs.surface.copy(alpha = 0.85f),
+            )
+            if (rects.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Carpeta vacía", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                }
+            } else {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize().padding(12.dp).clip(RoundedCornerShape(8.dp)),
+                ) {
+                    val totalW = maxWidth
+                    val totalH = maxHeight
+                    rects.forEachIndexed { idx, r ->
+                        val boxW = totalW * r.w
+                        val boxH = totalH * r.h
+                        val it = r.item
+                        Box(
+                            modifier = Modifier
+                                .offset(x = totalW * r.x, y = totalH * r.y)
+                                .size(width = boxW, height = boxH)
+                                .background(shades[idx % shades.size])
+                                .border(1.dp, cs.background)
+                                .clickable(enabled = it.isDir) { onNavigateFolder(it.path) }
+                                .padding(6.dp),
+                        ) {
+                            if (boxW > 56.dp && boxH > 32.dp) {
+                                Column {
+                                    Text(
+                                        it.name,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (it.isDir) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (boxH > 46.dp) {
+                                        Text(
+                                            formatBytes(it.size),
+                                            fontSize = 10.sp,
+                                            color = cs.onSurfaceVariant,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (displayItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Sin resultados", color = cs.onSurfaceVariant, fontSize = 13.sp)
             }
@@ -305,6 +391,9 @@ fun StorageScreen(
             ) {
                 items(displayItems, key = { it.path }) { item ->
                     val canDrill = item.isDir && mode == DiskViewMode.BROWSE && !searchQuery.trim().startsWith("*.")
+                    val prevSz = if (item.isDir) previousSnapshot[item.path] else null
+                    val delta = if (prevSz != null) item.size - prevSz else 0L
+                    val showDelta = prevSz != null && kotlin.math.abs(delta) >= 5L * 1024 * 1024
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -351,11 +440,20 @@ fun StorageScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace,
                                 )
-                                Text(
-                                    String.format("%.1f%%", item.percent),
-                                    fontSize = 10.sp,
-                                    color = cs.onSurfaceVariant,
-                                )
+                                if (showDelta) {
+                                    Text(
+                                        (if (delta > 0) "+" else "-") + formatBytes(kotlin.math.abs(delta)),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = if (delta > 0) Color(0xFFD4A359) else cs.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Text(
+                                        String.format("%.1f%%", item.percent),
+                                        fontSize = 10.sp,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = { pendingDelete = item },

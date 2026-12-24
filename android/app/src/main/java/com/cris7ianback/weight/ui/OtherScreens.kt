@@ -1,11 +1,14 @@
 package com.cris7ianback.weight.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +33,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cris7ianback.weight.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private fun loadThumbnail(path: String, reqSize: Int = 96): Bitmap? = try {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, opts)
+    var sample = 1
+    while (opts.outWidth / sample > reqSize * 2 || opts.outHeight / sample > reqSize * 2) {
+        sample *= 2
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeFile(path, decodeOpts)
+} catch (_: Exception) {
+    null
+}
 
 @Composable
 fun DuplicatesScreen(
@@ -40,6 +59,7 @@ fun DuplicatesScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     var selected by remember(dupResult) { mutableStateOf(setOf<String>()) }
+    var activeFilter by remember { mutableStateOf("Todos") }
     var showConfirm by remember { mutableStateOf(false) }
 
     if (scanResult == null) {
@@ -75,6 +95,12 @@ fun DuplicatesScreen(
         return
     }
 
+    val filterCategories = listOf("Todos", "Imágenes", "Videos", "Documentos", "APKs y Juegos", "Audio", "Otros")
+    val visibleGroups = remember(dupResult, activeFilter) {
+        if (activeFilter == "Todos") dupResult.groups
+        else dupResult.groups.filter { classifyFileType(it.files.first().name) == activeFilter }
+    }
+
     val selectedBytes = remember(dupResult, selected) {
         var sum = 0L
         for (g in dupResult.groups) {
@@ -90,9 +116,9 @@ fun DuplicatesScreen(
             color = cs.surface,
             border = BorderStroke(1.dp, cs.outline),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Espacio desperdiciado en repetidos", fontSize = 11.sp, color = cs.onSurfaceVariant)
                 Text(
                     formatBytes(dupResult.totalWastedBytes),
@@ -109,7 +135,7 @@ fun DuplicatesScreen(
                     OutlinedButton(
                         onClick = {
                             val auto = mutableSetOf<String>()
-                            for (g in dupResult.groups) {
+                            for (g in visibleGroups) {
                                 g.files.drop(1).forEach { auto.add(it.path) }
                             }
                             selected = auto
@@ -129,14 +155,46 @@ fun DuplicatesScreen(
             }
         }
 
+        // Category filter chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            filterCategories.forEach { cat ->
+                FilterChip(
+                    selected = activeFilter == cat,
+                    onClick = { activeFilter = cat },
+                    label = { Text(cat, fontSize = 12.sp) },
+                )
+            }
+        }
+
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(dupResult.groups, key = { it.id }) { g ->
+            items(visibleGroups, key = { it.id }) { g ->
+                val isImage = classifyFileType(g.files.first().name) == "Imágenes"
+                var thumb by remember(g.id) { mutableStateOf<Bitmap?>(null) }
+                if (isImage) {
+                    LaunchedEffect(g.id) {
+                        thumb = withContext(Dispatchers.IO) { loadThumbnail(g.files.first().path) }
+                    }
+                }
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb!!.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(6.dp)),
+                            )
+                        }
                         Text(
                             "${g.files.first().name} (×${g.files.size})",
                             fontSize = 13.sp,

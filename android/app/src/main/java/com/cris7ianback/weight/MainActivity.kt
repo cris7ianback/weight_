@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 
 enum class WeightTab(val label: String, val icon: ImageVector) {
     STORAGE("Espacio", Icons.Outlined.Storage),
+    JUNK("Basura", Icons.Outlined.DeleteSweep),
     DUPLICATES("Repetidos", Icons.Outlined.FileCopy),
     APPS("Apps", Icons.Outlined.Apps),
     HARDWARE("Hardware", Icons.Outlined.Memory),
@@ -105,11 +106,19 @@ fun WeightApp(
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf<ScanProgress?>(null) }
     var scanResult by remember { mutableStateOf<ScanResult?>(null) }
+    var prevSnapshot by remember { mutableStateOf(SnapshotStore.loadPrevious(context)) }
     var currentPath by remember { mutableStateOf(Environment.getExternalStorageDirectory().absolutePath) }
+
+    // Junk state
+    var junkScanning by remember { mutableStateOf(false) }
+    var junkReport by remember { mutableStateOf<AndroidJunkReport?>(null) }
 
     // Duplicates state
     var dupScanning by remember { mutableStateOf(false) }
     var dupResult by remember { mutableStateOf<DuplicateScanResult?>(null) }
+
+    // Update checker state
+    var appUpdate by remember { mutableStateOf<AndroidAppUpdate?>(null) }
 
     // Apps state
     var appsLoading by remember { mutableStateOf(false) }
@@ -124,6 +133,8 @@ fun WeightApp(
         scope.launch {
             scanning = true
             dupResult = null
+            junkReport = null
+            prevSnapshot = SnapshotStore.loadPrevious(context)
             storageTotals = DeviceInspector.getStorageStats()
             val root = Environment.getExternalStorageDirectory()
             currentPath = root.absolutePath
@@ -131,9 +142,23 @@ fun WeightApp(
                 val res = StorageScanner.scan(root) { p -> scanProgress = p }
                 scanResult = res
                 currentPath = res.root.path
+                SnapshotStore.saveSnapshot(context, res)
             } finally {
                 scanning = false
                 scanProgress = null
+            }
+        }
+    }
+
+    fun startJunkScan() {
+        val sr = scanResult ?: return
+        if (junkScanning) return
+        scope.launch {
+            junkScanning = true
+            try {
+                junkReport = AndroidJunkScanner.scan(sr)
+            } finally {
+                junkScanning = false
             }
         }
     }
@@ -191,14 +216,19 @@ fun WeightApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    // Auto-start scan when permission is already granted
+    // Auto-start scan when permission is already granted & check GitHub Releases quietly
     LaunchedEffect(hasPerm) {
         if (hasPerm && scanResult == null) startStorageScan()
+    }
+    LaunchedEffect(Unit) {
+        val upd = AppUpdater.checkForUpdate()
+        if (upd.updateAvailable) appUpdate = upd
     }
 
     // Auto-load tab data when switching tabs
     LaunchedEffect(activeTab) {
         when (activeTab) {
+            WeightTab.JUNK -> if (scanResult != null && junkReport == null) startJunkScan()
             WeightTab.DUPLICATES -> if (scanResult != null && dupResult == null) startDupScan()
             WeightTab.APPS -> if (appsList.isEmpty()) loadApps()
             WeightTab.HARDWARE -> if (hwReport == null) loadHardware()
@@ -226,10 +256,22 @@ fun WeightApp(
                             )
                         },
                         actions = {
+                            appUpdate?.let { upd ->
+                                if (upd.updateAvailable && upd.downloadUrl.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(upd.downloadUrl)))
+                                        }
+                                    ) {
+                                        Text("v${upd.latestVersion} ↗", fontSize = 12.sp)
+                                    }
+                                }
+                            }
                             IconButton(
                                 onClick = {
                                     when (activeTab) {
                                         WeightTab.STORAGE -> startStorageScan()
+                                        WeightTab.JUNK -> startJunkScan()
                                         WeightTab.DUPLICATES -> startDupScan()
                                         WeightTab.APPS -> loadApps()
                                         WeightTab.HARDWARE -> loadHardware()
@@ -285,11 +327,24 @@ fun WeightApp(
                                 scanning = scanning,
                                 progress = scanProgress,
                                 scanResult = scanResult,
+                                previousSnapshot = prevSnapshot,
                                 currentPath = currentPath,
                                 storageTotals = storageTotals,
                                 onStartScan = { startStorageScan() },
                                 onNavigateFolder = { currentPath = it },
                                 onDeleteItems = { paths ->
+                                    scope.launch {
+                                        StorageScanner.deletePaths(paths)
+                                        startStorageScan()
+                                    }
+                                },
+                            )
+                            WeightTab.JUNK -> JunkScreen(
+                                scanResult = scanResult,
+                                junkScanning = junkScanning,
+                                junkReport = junkReport,
+                                onScanJunk = { startJunkScan() },
+                                onCleanPaths = { paths ->
                                     scope.launch {
                                         StorageScanner.deletePaths(paths)
                                         startStorageScan()

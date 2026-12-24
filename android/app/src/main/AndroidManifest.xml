@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Internet permission for checking GitHub Releases updates -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Storage permissions for full disk analysis (Android 11+ & legacy) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
