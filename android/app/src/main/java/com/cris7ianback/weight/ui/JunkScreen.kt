@@ -32,18 +32,22 @@ fun JunkScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var selected by remember(junkReport) {
-        mutableStateOf(
-            junkReport?.categories
-                ?.filter { it.isSafe }
-                ?.flatMap { it.items }
-                ?.map { it.path }
-                ?.toSet()
-                ?: emptySet()
-        )
+    val safePaths = remember(junkReport) {
+        junkReport?.categories
+            ?.filter { it.isSafe }
+            ?.flatMap { it.items }
+            ?.map { it.path }
+            ?.toSet()
+            ?: emptySet()
     }
+    var selected by remember(junkReport) { mutableStateOf(safePaths) }
     var expanded by remember(junkReport) {
-        mutableStateOf(setOfNotNull(junkReport?.categories?.firstOrNull()?.id))
+        mutableStateOf(
+            setOfNotNull(
+                junkReport?.categories?.firstOrNull { it.isSafe }?.id
+                    ?: junkReport?.categories?.firstOrNull()?.id
+            )
+        )
     }
     var showConfirm by remember { mutableStateOf(false) }
 
@@ -104,18 +108,29 @@ fun JunkScreen(
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val onlySafeSelected = safePaths.isNotEmpty() && selected == safePaths
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedButton(
                         onClick = {
-                            selected = junkReport.categories
-                                .filter { it.isSafe }
-                                .flatMap { it.items }
-                                .map { it.path }
-                                .toSet()
+                            selected = safePaths
+                            expanded = junkReport.categories.filter { it.isSafe }.map { it.id }.toSet()
                         },
+                        enabled = safePaths.isNotEmpty(),
                         shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text("Solo seguros", fontSize = 12.sp)
+                        Text(if (onlySafeSelected) "✓ Solo seguros" else "Solo seguros", fontSize = 12.sp)
+                    }
+                    if (selected.isNotEmpty()) {
+                        TextButton(
+                            onClick = { selected = emptySet() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        ) {
+                            Text("Ninguno", fontSize = 12.sp)
+                        }
                     }
                     Button(
                         onClick = { showConfirm = true },

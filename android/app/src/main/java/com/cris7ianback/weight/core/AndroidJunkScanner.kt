@@ -260,7 +260,10 @@ object AndroidJunkScanner {
             )
         }
 
-        val sortedCats = categories.sortedByDescending { it.totalSize }
+        val sortedCats = categories.sortedWith(
+            compareByDescending<AndroidJunkCategory> { it.isSafe }
+                .thenByDescending { it.totalSize }
+        )
         AndroidJunkReport(
             totalSize = sortedCats.sumOf { it.totalSize },
             totalItems = sortedCats.sumOf { it.items.size },
