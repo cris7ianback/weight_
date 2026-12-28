@@ -10,3 +10,4 @@ frontend/dist
 *.key
 play-store-secrets.txt
 android/release.keystore
+*.aab

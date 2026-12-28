@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.cris7ianback.weight"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cris7ianback.weight"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.0"
+        targetSdk = 36
+        versionCode = 6
+        versionName = "1.3.1"
     }
 
     flavorDimensions += "store"
@@ -76,6 +76,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Google Play Billing v7 for one-time "Weight Pro" unlock
-    implementation("com.android.billingclient:billing-ktx:7.1.1")
+    // Google Play Billing v8 for one-time "Weight Pro" unlock
+    implementation("com.android.billingclient:billing-ktx:8.0.0")
 }

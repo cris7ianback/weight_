@@ -52,6 +52,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
                         .enableOneTimeProducts()
                         .build()
                 )
+                .enableAutoServiceReconnection()
                 .build()
             connect()
         }
@@ -88,9 +89,9 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
         val params = QueryProductDetailsParams.newBuilder()
             .setProductList(listOf(product))
             .build()
-        client.queryProductDetailsAsync(params) { result, detailsList ->
+        client.queryProductDetailsAsync(params) { result, queryResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                val details = detailsList.firstOrNull { it.productId == PRODUCT_ID_PRO }
+                val details = queryResult.productDetailsList.firstOrNull { it.productId == PRODUCT_ID_PRO }
                 if (details != null) {
                     productDetails = details
                     val formatted = details.oneTimePurchaseOfferDetails?.formattedPrice
