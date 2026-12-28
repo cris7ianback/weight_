@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cris7ianback.weight.core.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun loadThumbnail(path: String, reqSize: Int = 96): Bitmap? = try {
@@ -142,7 +143,10 @@ fun DuplicatesScreen(
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedButton(
                         onClick = {
                             if (!isPro) {
@@ -156,9 +160,18 @@ fun DuplicatesScreen(
                             }
                         },
                         shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         val keepLbl = L10n.t("Conservar 1 de c/u", "Keep 1 of each", "Manter 1 de cada")
                         Text(if (isPro) keepLbl else "$keepLbl · Pro", fontSize = 12.sp)
+                    }
+                    if (selected.isNotEmpty()) {
+                        TextButton(
+                            onClick = { selected = emptySet() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        ) {
+                            Text(L10n.t("Ninguno", "None", "Nenhum"), fontSize = 12.sp)
+                        }
                     }
                     Button(
                         onClick = { showConfirm = true },
@@ -419,6 +432,7 @@ fun HardwareScreen(
     proPriceLabel: String,
     onRequestPro: () -> Unit,
     onRestorePro: () -> Unit,
+    onRefreshHardware: () -> Unit,
     appUpdate: AndroidAppUpdate?,
     checkingUpdate: Boolean,
     updatingApk: Boolean,
@@ -428,6 +442,9 @@ fun HardwareScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var optimizingRam by remember { mutableStateOf(false) }
+    var ramOptResult by remember { mutableStateOf<RamOptimizeResult?>(null) }
     if (loading || report == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
@@ -487,6 +504,89 @@ fun HardwareScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // RAM & Background Process Optimizer Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = cs.surface,
+            border = BorderStroke(1.dp, cs.outline),
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            L10n.t("OPTIMIZAR RAM Y PROCESOS", "RAM & PROCESS OPTIMIZER", "OTIMIZAR RAM E PROCESSOS"),
+                            fontSize = 11.sp,
+                            color = cs.onSurfaceVariant,
+                            letterSpacing = 0.6.sp,
+                        )
+                        Text(
+                            "${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)} (${(ramPct * 100).toInt()}%)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (!optimizingRam) {
+                                scope.launch {
+                                    optimizingRam = true
+                                    try {
+                                        ramOptResult = DeviceInspector.optimizeRamAndBackgroundProcesses(context)
+                                        onRefreshHardware()
+                                    } finally {
+                                        optimizingRam = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !optimizingRam,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            if (optimizingRam) L10n.t("Optimizando...", "Optimizing...", "Otimizando...")
+                            else L10n.t("Optimizar RAM", "Optimize RAM", "Otimizar RAM"),
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { ramPct },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)),
+                    color = cs.primary,
+                    trackColor = cs.surfaceVariant,
+                )
+                val opt = ramOptResult
+                if (opt != null) {
+                    val freedTxt = if (opt.freedBytes > 1024L * 1024L) {
+                        "${formatBytes(opt.freedBytes)} ${L10n.t("liberados", "freed", "liberados")}"
+                    } else {
+                        L10n.t("RAM ya estaba optimizada", "RAM was already optimal", "RAM já estava otimizada")
+                    }
+                    Text(
+                        "✓ ${opt.appsTrimmed} ${L10n.t("apps en 2.º plano cerradas", "background apps trimmed", "apps em 2º plano encerrados")} · $freedTxt",
+                        fontSize = 12.sp,
+                        color = cs.primary,
+                    )
+                } else {
+                    Text(
+                        L10n.t(
+                            "Cierra procesos en segundo plano y libera memoria caché. Para forzar cierre de una app puntual, usa el ícono (i) en la pestaña Apps.",
+                            "Closes cached background processes to free RAM. To force-stop a specific app, tap (i) in the Apps tab.",
+                            "Encerra processos em segundo plano para liberar RAM. Para forçar parada de um app específico, toque em (i) na aba Apps.",
+                        ),
+                        fontSize = 11.sp,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         OutlinedButton(
             onClick = {
                 val txt = buildString {
@@ -539,13 +639,15 @@ fun HardwareScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("WEIGHT · v${AppUpdater.CURRENT_VERSION}", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
                         Text(
-                            if (isPro) L10n.t("Weight Pro activo", "Weight Pro active", "Weight Pro ativo")
+                            if (BillingManager.BETA_UNLOCK_ALL) L10n.t("Edición Beta · Todo desbloqueado", "Beta Edition · All features unlocked", "Edição Beta · Tudo desbloqueado")
+                            else if (isPro) L10n.t("Weight Pro activo", "Weight Pro active", "Weight Pro ativo")
                             else L10n.t("Versión gratuita", "Free edition", "Versão gratuita"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (isPro) L10n.t("Todas las herramientas desbloqueadas de por vida.", "All tools unlocked for life.", "Todas as ferramentas desbloqueadas para sempre.")
+                            if (BillingManager.BETA_UNLOCK_ALL) L10n.t("Gracias por probar Weight. Todas las funciones están activas gratis durante la beta.", "Thanks for testing Weight. All features are free during beta.", "Obrigado por testar o Weight. Todos os recursos estão liberados na beta.")
+                            else if (isPro) L10n.t("Todas las herramientas desbloqueadas de por vida.", "All tools unlocked for life.", "Todas as ferramentas desbloqueadas para sempre.")
                             else L10n.t(
                                 "Desbloquea Mapa Treemap y limpieza en 1 toque de repetidos ($proPriceLabel).",
                                 "Unlock Treemap & one-tap duplicate cleanup ($proPriceLabel).",
@@ -555,7 +657,7 @@ fun HardwareScreen(
                             color = cs.onSurfaceVariant,
                         )
                     }
-                    if (!isPro) {
+                    if (!BillingManager.BETA_UNLOCK_ALL && !isPro) {
                         Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(4.dp),

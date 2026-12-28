@@ -337,7 +337,7 @@ fun WeightApp(
                             )
                         },
                         actions = {
-                            if (BuildConfig.IS_PLAY_STORE && !isPro) {
+                            if (BuildConfig.IS_PLAY_STORE && !BillingManager.BETA_UNLOCK_ALL && !isPro) {
                                 TextButton(
                                     onClick = {
                                         billingManager.clearStatus()
@@ -543,6 +543,7 @@ fun WeightApp(
                                 proPriceLabel = proPriceLabel,
                                 onRequestPro = openProDialog,
                                 onRestorePro = { billingManager.restorePurchases() },
+                                onRefreshHardware = { loadHardware() },
                                 appUpdate = appUpdate,
                                 checkingUpdate = checkingUpdate,
                                 updatingApk = updatingApk,

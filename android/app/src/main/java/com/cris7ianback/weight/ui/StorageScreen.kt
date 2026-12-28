@@ -224,28 +224,128 @@ fun StorageScreen(
         }
 
         if (scanning) {
+            val estRatio = if (usedSt > 0L && (progress?.scannedBytes ?: 0L) > 0L) {
+                ((progress?.scannedBytes ?: 0L).toFloat() / usedSt.toFloat()).coerceIn(0.03f, 0.98f)
+            } else {
+                null
+            }
+
+            if (scanResult == null) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        color = cs.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outline),
+                        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    L10n.t("Revisando archivos...", "Scanning files...", "Analisando arquivos..."),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (estRatio != null) {
+                                    Text(
+                                        "${(estRatio * 100).toInt()}%",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            }
+                            if (estRatio != null) {
+                                LinearProgressIndicator(
+                                    progress = { estRatio },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)),
+                                    color = cs.primary,
+                                    trackColor = cs.surfaceVariant,
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)),
+                                    color = cs.primary,
+                                    trackColor = cs.surfaceVariant,
+                                )
+                            }
+                            Text(
+                                progress?.let {
+                                    "${formatBytes(it.scannedBytes)} · ${formatNumber(it.scannedDirs)} ${L10n.t("carpetas", "folders", "pastas")}"
+                                } ?: L10n.t("Iniciando escaneo...", "Starting scan...", "Iniciando análise..."),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = cs.onSurfaceVariant,
+                            )
+                            progress?.currentPath?.let { p ->
+                                Text(
+                                    p.removePrefix("/storage/emulated/0").ifEmpty { "/" },
+                                    fontSize = 11.sp,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                    }
+                }
+                return
+            }
+
             Surface(
                 color = cs.surface,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, cs.outline),
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text(
                             progress?.let { "${formatBytes(it.scannedBytes)} · ${formatNumber(it.scannedDirs)} ${L10n.t("carpetas", "folders", "pastas")}" }
                                 ?: L10n.t("Escaneando almacenamiento...", "Scanning storage...", "Analisando armazenamento..."),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
+                        if (estRatio != null) {
+                            Text(
+                                "${(estRatio * 100).toInt()}%",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (estRatio != null) {
+                        LinearProgressIndicator(
+                            progress = { estRatio },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+                            color = cs.primary,
+                            trackColor = cs.surfaceVariant,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+                            color = cs.primary,
+                            trackColor = cs.surfaceVariant,
+                        )
                     }
                     progress?.currentPath?.let { p ->
                         Text(
-                            p,
+                            p.removePrefix("/storage/emulated/0").ifEmpty { "/" },
                             fontSize = 11.sp,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,

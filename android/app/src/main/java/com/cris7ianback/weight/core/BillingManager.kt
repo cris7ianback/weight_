@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class BillingManager(context: Context) : PurchasesUpdatedListener {
     companion object {
         const val PRODUCT_ID_PRO = "weight_pro_unlock"
+        // Set to false when ready to enable paid Weight Pro after beta testing
+        const val BETA_UNLOCK_ALL = true
         private const val PREFS_NAME = "weight_billing"
         private const val KEY_PRO_UNLOCKED = "pro_unlocked"
         private const val DEFAULT_PRICE_LABEL = "Pago único"
@@ -30,7 +32,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _isPro = MutableStateFlow(
-        if (!BuildConfig.IS_PLAY_STORE) true else prefs.getBoolean(KEY_PRO_UNLOCKED, false)
+        if (BETA_UNLOCK_ALL || !BuildConfig.IS_PLAY_STORE) true else prefs.getBoolean(KEY_PRO_UNLOCKED, false)
     )
     val isPro: StateFlow<Boolean> = _isPro.asStateFlow()
 
@@ -44,7 +46,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
     private var billingClient: BillingClient? = null
 
     init {
-        if (BuildConfig.IS_PLAY_STORE) {
+        if (!BETA_UNLOCK_ALL && BuildConfig.IS_PLAY_STORE) {
             billingClient = BillingClient.newBuilder(appContext)
                 .setListener(this)
                 .enablePendingPurchases(

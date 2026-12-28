@@ -16,9 +16,18 @@ import android.os.Environment
 import android.os.StatFs
 import android.util.DisplayMetrics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+
+data class RamOptimizeResult(
+    val appsTrimmed: Int,
+    val freedBytes: Long,
+    val usedBeforeBytes: Long,
+    val usedAfterBytes: Long,
+    val totalRamBytes: Long,
+)
 
 data class InstalledAppInfo(
     val packageName: String,
@@ -136,17 +145,17 @@ object DeviceInspector {
         val batTempC = (batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val batVoltV = (batIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0) / 1000f
         val batStatus = when (batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> "Cargando"
-            BatteryManager.BATTERY_STATUS_FULL -> "Completa"
-            BatteryManager.BATTERY_STATUS_DISCHARGING -> "En batería"
-            else -> "Conectada"
+            BatteryManager.BATTERY_STATUS_CHARGING -> L10n.t("Cargando", "Charging", "Carregando")
+            BatteryManager.BATTERY_STATUS_FULL -> L10n.t("Completa", "Full", "Completa")
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> L10n.t("En batería", "Discharging", "Na bateria")
+            else -> L10n.t("Conectada", "Plugged in", "Conectada")
         }
         val batHealth = when (batIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
-            BatteryManager.BATTERY_HEALTH_GOOD -> "Buena"
-            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Sobrecalentada"
-            BatteryManager.BATTERY_HEALTH_DEAD -> "Degradada"
-            BatteryManager.BATTERY_HEALTH_COLD -> "Fría"
-            else -> "Normal"
+            BatteryManager.BATTERY_HEALTH_GOOD -> L10n.t("Buena", "Good", "Boa")
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> L10n.t("Sobrecalentada", "Overheat", "Superaquecida")
+            BatteryManager.BATTERY_HEALTH_DEAD -> L10n.t("Degradada", "Dead", "Degradada")
+            BatteryManager.BATTERY_HEALTH_COLD -> L10n.t("Fría", "Cold", "Fria")
+            else -> L10n.t("Normal", "Normal", "Normal")
         }
 
         val dm: DisplayMetrics = context.resources.displayMetrics
@@ -183,6 +192,53 @@ object DeviceInspector {
             screenResolution = "${dm.widthPixels} × ${dm.heightPixels}",
             screenDpi = dm.densityDpi,
             refreshRateHz = hz,
+        )
+    }
+
+    suspend fun optimizeRamAndBackgroundProcesses(context: Context): RamOptimizeResult = withContext(Dispatchers.IO) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val beforeInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(beforeInfo)
+        val totalRam = beforeInfo.totalMem
+        val usedBefore = (totalRam - beforeInfo.availMem).coerceAtLeast(0L)
+
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        var trimmed = 0
+        try {
+            val installed = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (app in installed) {
+                if (app.packageName == selfPkg) continue
+                val isUserOrUpdated = (app.flags and ApplicationInfo.FLAG_SYSTEM) == 0 ||
+                    (app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                if (isUserOrUpdated) {
+                    try {
+                        am.killBackgroundProcesses(app.packageName)
+                        trimmed++
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            Runtime.getRuntime().gc()
+        } catch (_: Exception) {
+        }
+        delay(350)
+
+        val afterInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(afterInfo)
+        val usedAfter = (totalRam - afterInfo.availMem).coerceAtLeast(0L)
+        val freed = (usedBefore - usedAfter).coerceAtLeast(0L)
+
+        RamOptimizeResult(
+            appsTrimmed = trimmed,
+            freedBytes = freed,
+            usedBeforeBytes = usedBefore,
+            usedAfterBytes = usedAfter,
+            totalRamBytes = totalRam,
         )
     }
 }
