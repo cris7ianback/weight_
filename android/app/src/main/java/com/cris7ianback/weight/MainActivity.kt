@@ -497,8 +497,6 @@ fun WeightApp(
                                 scanResult = scanResult,
                                 junkScanning = junkScanning,
                                 junkReport = junkReport,
-                                isPro = isPro,
-                                onRequestPro = openProDialog,
                                 onScanJunk = { startJunkScan() },
                                 onCleanPaths = { paths ->
                                     scope.launch {

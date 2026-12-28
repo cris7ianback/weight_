@@ -520,7 +520,7 @@ fun HardwareScreen(
                         )
                         Text(
                             if (isPro) "Todas las herramientas desbloqueadas de por vida."
-                            else "Desbloquea Treemap, limpieza 1-toque y limpiador de galería ($proPriceLabel).",
+                            else "Desbloquea Mapa Treemap y limpieza en 1 toque de repetidos ($proPriceLabel).",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )

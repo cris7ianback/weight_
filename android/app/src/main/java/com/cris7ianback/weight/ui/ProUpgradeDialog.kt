@@ -26,7 +26,7 @@ fun ProUpgradeDialog(
     val features = listOf(
         "Mapa visual interactivo (Treemap) del almacenamiento",
         "Limpieza en 1 toque de repetidos (Conservar 1 de c/u)",
-        "Limpiador de Galería, capturas, videos +100 MB y WhatsApp",
+        "Apoyas el desarrollo independiente de Weight",
         "Pago único de por vida · Sin suscripciones ni anuncios",
     )
 
