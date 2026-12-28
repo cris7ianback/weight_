@@ -34,7 +34,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
     )
     val isPro: StateFlow<Boolean> = _isPro.asStateFlow()
 
-    private val _priceLabel = MutableStateFlow(DEFAULT_PRICE_LABEL)
+    private val _priceLabel = MutableStateFlow(L10n.t("Pago único", "One-time", "Pagamento único"))
     val priceLabel: StateFlow<String> = _priceLabel.asStateFlow()
 
     private val _statusMessage = MutableStateFlow("")
@@ -108,7 +108,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
             _isPro.value = true
             return
         }
-        _statusMessage.value = "Comprobando compras en Google Play..."
+        _statusMessage.value = L10n.t("Comprobando compras en Google Play...", "Checking Google Play purchases...", "Verificando compras no Google Play...")
         connect {
             queryExistingPurchases(silent = false)
         }
@@ -123,7 +123,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
         client.queryPurchasesAsync(params) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 if (!silent) {
-                    _statusMessage.value = "No se pudo conectar con Google Play."
+                    _statusMessage.value = L10n.t("No se pudo conectar con Google Play.", "Could not connect to Google Play.", "Não foi possível conectar ao Google Play.")
                 }
                 return@queryPurchasesAsync
             }
@@ -138,9 +138,9 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
             }
             if (!silent) {
                 _statusMessage.value = if (foundPro) {
-                    "Weight Pro restaurado correctamente."
+                    L10n.t("Weight Pro restaurado correctamente.", "Weight Pro restored successfully.", "Weight Pro restaurado com sucesso.")
                 } else {
-                    "No se encontró ninguna compra previa en esta cuenta."
+                    L10n.t("No se encontró ninguna compra previa en esta cuenta.", "No previous purchase found on this account.", "Nenhuma compra anterior encontrada nesta conta.")
                 }
             }
         }
@@ -153,7 +153,7 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
         }
         val client = billingClient ?: return
         if (!client.isReady) {
-            _statusMessage.value = "Conectando con Google Play..."
+            _statusMessage.value = L10n.t("Conectando con Google Play...", "Connecting to Google Play...", "Conectando ao Google Play...")
             connect { launchPurchaseInternal(activity) }
             return
         }
@@ -165,7 +165,11 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
         val details = productDetails
         if (details == null) {
             queryProductDetails()
-            _statusMessage.value = "Producto no disponible aún en Google Play. Intenta de nuevo en unos segundos."
+            _statusMessage.value = L10n.t(
+                "Producto no disponible aún en Google Play. Intenta de nuevo en unos segundos.",
+                "Product not available on Google Play yet. Please try again in a few seconds.",
+                "Produto ainda não disponível no Google Play. Tente novamente em alguns segundos.",
+            )
             return
         }
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
@@ -188,10 +192,18 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
                         when (purchase.purchaseState) {
                             Purchase.PurchaseState.PURCHASED -> {
                                 grantPro(purchase)
-                                _statusMessage.value = "¡Gracias! Weight Pro desbloqueado de por vida."
+                                _statusMessage.value = L10n.t(
+                                    "¡Gracias! Weight Pro desbloqueado de por vida.",
+                                    "Thank you! Weight Pro unlocked for life.",
+                                    "Obrigado! Weight Pro desbloqueado para sempre.",
+                                )
                             }
                             Purchase.PurchaseState.PENDING -> {
-                                _statusMessage.value = "Compra pendiente de confirmación en Google Play."
+                                _statusMessage.value = L10n.t(
+                                    "Compra pendiente de confirmación en Google Play.",
+                                    "Purchase pending confirmation on Google Play.",
+                                    "Compra pendente de confirmação no Google Play.",
+                                )
                             }
                             else -> Unit
                         }
@@ -203,10 +215,14 @@ class BillingManager(context: Context) : PurchasesUpdatedListener {
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
                 setProUnlocked(true)
-                _statusMessage.value = "Ya tenías Weight Pro. ¡Desbloqueado!"
+                _statusMessage.value = L10n.t("Ya tenías Weight Pro. ¡Desbloqueado!", "You already own Weight Pro. Unlocked!", "Você já possui o Weight Pro. Desbloqueado!")
             }
             else -> {
-                _statusMessage.value = "Error en Google Play (${billingResult.responseCode})."
+                _statusMessage.value = L10n.t(
+                    "Error en Google Play (${billingResult.responseCode}).",
+                    "Google Play error (${billingResult.responseCode}).",
+                    "Erro no Google Play (${billingResult.responseCode}).",
+                )
             }
         }
     }

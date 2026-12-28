@@ -53,7 +53,15 @@ fun JunkScreen(
 
     if (scanResult == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("Primero escanea el almacenamiento en la pestaña Espacio.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+            Text(
+                L10n.t(
+                    "Primero escanea el almacenamiento en la pestaña Espacio.",
+                    "Scan your storage first in the Storage tab.",
+                    "Primeiro analise o armazenamento na aba Espaço.",
+                ),
+                color = cs.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
         }
         return
     }
@@ -62,7 +70,15 @@ fun JunkScreen(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
-                Text("Buscando basura, APKs, miniaturas y medios...", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                Text(
+                    L10n.t(
+                        "Buscando basura, APKs, miniaturas y medios...",
+                        "Scanning for junk, APKs, thumbnails and media...",
+                        "Buscando lixo, APKs, miniaturas e mídias...",
+                    ),
+                    fontSize = 13.sp,
+                    color = cs.onSurfaceVariant,
+                )
             }
         }
         return
@@ -71,7 +87,7 @@ fun JunkScreen(
     if (junkReport == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Button(onClick = onScanJunk, shape = RoundedCornerShape(8.dp)) {
-                Text("Analizar basura")
+                Text(L10n.t("Analizar basura", "Scan junk", "Analisar lixo"))
             }
         }
         return
@@ -79,7 +95,15 @@ fun JunkScreen(
 
     if (junkReport.categories.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("Tu teléfono está muy limpio. Sin basura significativa.", color = cs.onSurfaceVariant, fontSize = 14.sp)
+            Text(
+                L10n.t(
+                    "Tu teléfono está muy limpio. Sin basura significativa.",
+                    "Your phone is super clean. No significant junk found.",
+                    "Seu celular está bem limpo. Nenhum lixo significativo encontrado.",
+                ),
+                color = cs.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
         }
         return
     }
@@ -96,7 +120,7 @@ fun JunkScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Espacio recuperable", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(L10n.t("Espacio recuperable", "Reclaimable space", "Espaço recuperável"), fontSize = 11.sp, color = cs.onSurfaceVariant)
                 Text(
                     formatBytes(junkReport.totalSize),
                     fontSize = 22.sp,
@@ -104,7 +128,7 @@ fun JunkScreen(
                     fontFamily = FontFamily.Monospace,
                 )
                 Text(
-                    "${junkReport.totalItems} elementos · ${selected.size} seleccionados (${formatBytes(selectedBytes)})",
+                    "${junkReport.totalItems} ${L10n.t("elementos", "items", "itens")} · ${selected.size} ${L10n.t("seleccionados", "selected", "selecionados")} (${formatBytes(selectedBytes)})",
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
@@ -122,14 +146,15 @@ fun JunkScreen(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text(if (onlySafeSelected) "✓ Solo seguros" else "Solo seguros", fontSize = 12.sp)
+                        val safeLbl = L10n.t("Solo seguros", "Safe only", "Só seguros")
+                        Text(if (onlySafeSelected) "✓ $safeLbl" else safeLbl, fontSize = 12.sp)
                     }
                     if (selected.isNotEmpty()) {
                         TextButton(
                             onClick = { selected = emptySet() },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) {
-                            Text("Ninguno", fontSize = 12.sp)
+                            Text(L10n.t("Ninguno", "None", "Nenhum"), fontSize = 12.sp)
                         }
                     }
                     Button(
@@ -137,7 +162,7 @@ fun JunkScreen(
                         enabled = selected.isNotEmpty(),
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text("Limpiar (${formatBytes(selectedBytes)})", fontSize = 12.sp)
+                        Text("${L10n.t("Limpiar", "Clean", "Limpar")} (${formatBytes(selectedBytes)})", fontSize = 12.sp)
                     }
                 }
             }
@@ -176,7 +201,7 @@ fun JunkScreen(
                                     color = Color.Transparent,
                                 ) {
                                     Text(
-                                        if (cat.isSafe) "Seguro" else "Revisar",
+                                        if (cat.isSafe) L10n.t("Seguro", "Safe", "Seguro") else L10n.t("Revisar", "Review", "Revisar"),
                                         fontSize = 10.sp,
                                         color = if (cat.isSafe) cs.onSurfaceVariant else Color(0xFFD4A359),
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
@@ -220,7 +245,7 @@ fun JunkScreen(
                                     Text(it.reason, fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text(
-                                    if (it.size > 0) formatBytes(it.size) else "Vacía",
+                                    if (it.size > 0) formatBytes(it.size) else L10n.t("Vacía", "Empty", "Vazia"),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = cs.onSurfaceVariant,
@@ -237,9 +262,15 @@ fun JunkScreen(
     if (showConfirm) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
-            title = { Text("Confirmar limpieza") },
+            title = { Text(L10n.t("Confirmar limpieza", "Confirm cleanup", "Confirmar limpeza")) },
             text = {
-                Text("Se eliminarán ${selected.size} elementos (${formatBytes(selectedBytes)}) permanentemente.")
+                Text(
+                    L10n.t(
+                        "Se eliminarán ${selected.size} elementos (${formatBytes(selectedBytes)}) permanentemente.",
+                        "${selected.size} items (${formatBytes(selectedBytes)}) will be permanently deleted.",
+                        "${selected.size} itens (${formatBytes(selectedBytes)}) serão excluídos permanentemente.",
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -249,11 +280,11 @@ fun JunkScreen(
                         showConfirm = false
                     },
                 ) {
-                    Text("Limpiar", color = cs.error)
+                    Text(L10n.t("Limpiar", "Clean", "Limpar"), color = cs.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirm = false }) { Text("Cancelar") }
+                TextButton(onClick = { showConfirm = false }) { Text(L10n.t("Cancelar", "Cancel", "Cancelar")) }
             },
         )
     }

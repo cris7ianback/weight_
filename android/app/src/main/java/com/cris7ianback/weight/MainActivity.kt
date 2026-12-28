@@ -36,12 +36,15 @@ import com.cris7ianback.weight.core.*
 import com.cris7ianback.weight.ui.*
 import kotlinx.coroutines.launch
 
-enum class WeightTab(val label: String, val icon: ImageVector) {
-    STORAGE("Espacio", Icons.Outlined.Storage),
-    JUNK("Basura", Icons.Outlined.DeleteSweep),
-    DUPLICATES("Repetidos", Icons.Outlined.FileCopy),
-    APPS("Apps", Icons.Outlined.Apps),
-    HARDWARE("Hardware", Icons.Outlined.Memory),
+enum class WeightTab(val es: String, val en: String, val pt: String, val icon: ImageVector) {
+    STORAGE("Espacio", "Storage", "Espaço", Icons.Outlined.Storage),
+    JUNK("Basura", "Junk", "Lixo", Icons.Outlined.DeleteSweep),
+    DUPLICATES("Repetidos", "Duplicates", "Duplicados", Icons.Outlined.FileCopy),
+    APPS("Apps", "Apps", "Apps", Icons.Outlined.Apps),
+    HARDWARE("Hardware", "Hardware", "Hardware", Icons.Outlined.Memory),
+    ;
+
+    val label: String get() = L10n.t(es, en, pt)
 }
 
 class MainActivity : ComponentActivity() {
@@ -167,7 +170,11 @@ fun WeightApp(
         val upd = appUpdate ?: return
         if (updatingApk || upd.downloadUrl.isEmpty()) return
         if (!AppUpdater.canInstallPackages(context)) {
-            updateStatusMsg = "Habilita 'Instalar apps desconocidas' para Weight y vuelve a pulsar Actualizar."
+            updateStatusMsg = L10n.t(
+                "Habilita 'Instalar apps desconocidas' para Weight y vuelve a pulsar Actualizar.",
+                "Enable 'Install unknown apps' for Weight and tap Update again.",
+                "Ative 'Instalar apps desconhecidos' para o Weight e toque em Atualizar novamente.",
+            )
             AppUpdater.openInstallUnknownAppsSettings(context)
             return
         }
@@ -181,7 +188,11 @@ fun WeightApp(
                 }
                 AppUpdater.launchApkInstaller(context, apkFile)
             } catch (e: Exception) {
-                updateStatusMsg = "No se pudo descargar: ${e.message ?: "error de red"}"
+                updateStatusMsg = L10n.t(
+                    "No se pudo descargar: ${e.message ?: "error de red"}",
+                    "Download failed: ${e.message ?: "network error"}",
+                    "Falha ao baixar: ${e.message ?: "erro de rede"}",
+                )
             } finally {
                 updatingApk = false
             }
@@ -418,14 +429,14 @@ fun WeightApp(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                "Nueva versión disponible · v${upd.latestVersion}",
+                                                "${L10n.t("Nueva versión disponible", "New version available", "Nova versão disponível")} · v${upd.latestVersion}",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
                                             Text(
-                                                if (updatingApk) "Descargando APK... $updateProgress%"
+                                                if (updatingApk) "${L10n.t("Descargando APK...", "Downloading APK...", "Baixando APK...")} $updateProgress%"
                                                 else if (updateStatusMsg.isNotEmpty()) updateStatusMsg
-                                                else "Tu versión actual es v${upd.currentVersion}",
+                                                else "${L10n.t("Tu versión actual es", "Current version:", "Versão atual:")} v${upd.currentVersion}",
                                                 fontSize = 11.sp,
                                                 color = cs.onSurfaceVariant,
                                             )
@@ -441,7 +452,7 @@ fun WeightApp(
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             ) {
                                                 Text(
-                                                    if (updatingApk) "$updateProgress%" else "Actualizar",
+                                                    if (updatingApk) "$updateProgress%" else L10n.t("Actualizar", "Update", "Atualizar"),
                                                     fontSize = 12.sp,
                                                 )
                                             }

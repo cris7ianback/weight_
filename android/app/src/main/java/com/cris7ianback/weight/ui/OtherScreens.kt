@@ -67,7 +67,15 @@ fun DuplicatesScreen(
 
     if (scanResult == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("Primero escanea el almacenamiento en la pestaña Espacio.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+            Text(
+                L10n.t(
+                    "Primero escanea el almacenamiento en la pestaña Espacio.",
+                    "Scan your storage first in the Storage tab.",
+                    "Primeiro analise o armazenamento na aba Espaço.",
+                ),
+                color = cs.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
         }
         return
     }
@@ -76,7 +84,7 @@ fun DuplicatesScreen(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
-                Text("Comparando archivos (SHA-256)...", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                Text(L10n.t("Comparando archivos (SHA-256)...", "Comparing files (SHA-256)...", "Comparando arquivos (SHA-256)..."), fontSize = 13.sp, color = cs.onSurfaceVariant)
             }
         }
         return
@@ -85,7 +93,7 @@ fun DuplicatesScreen(
     if (dupResult == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Button(onClick = onFindDuplicates, shape = RoundedCornerShape(8.dp)) {
-                Text("Buscar archivos repetidos")
+                Text(L10n.t("Buscar archivos repetidos", "Find duplicate files", "Buscar arquivos duplicados"))
             }
         }
         return
@@ -93,7 +101,7 @@ fun DuplicatesScreen(
 
     if (dupResult.groups.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("Sin archivos repetidos (>10 KB).", color = cs.onSurfaceVariant, fontSize = 14.sp)
+            Text(L10n.t("Sin archivos repetidos (>10 KB).", "No duplicate files (>10 KB).", "Nenhum arquivo duplicado (>10 KB)."), color = cs.onSurfaceVariant, fontSize = 14.sp)
         }
         return
     }
@@ -122,7 +130,7 @@ fun DuplicatesScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Espacio desperdiciado en repetidos", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(L10n.t("Espacio desperdiciado en repetidos", "Space wasted by duplicates", "Espaço desperdiçado em duplicados"), fontSize = 11.sp, color = cs.onSurfaceVariant)
                 Text(
                     formatBytes(dupResult.totalWastedBytes),
                     fontSize = 22.sp,
@@ -130,7 +138,7 @@ fun DuplicatesScreen(
                     fontFamily = FontFamily.Monospace,
                 )
                 Text(
-                    "${dupResult.totalGroups} grupos · ${dupResult.totalExtraFiles} copias extra",
+                    "${dupResult.totalGroups} ${L10n.t("grupos", "groups", "grupos")} · ${dupResult.totalExtraFiles} ${L10n.t("copias extra", "extra copies", "cópias extras")}",
                     fontSize = 12.sp,
                     color = cs.onSurfaceVariant,
                 )
@@ -149,14 +157,15 @@ fun DuplicatesScreen(
                         },
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text(if (isPro) "Conservar 1 de c/u" else "Conservar 1 de c/u · Pro", fontSize = 12.sp)
+                        val keepLbl = L10n.t("Conservar 1 de c/u", "Keep 1 of each", "Manter 1 de cada")
+                        Text(if (isPro) keepLbl else "$keepLbl · Pro", fontSize = 12.sp)
                     }
                     Button(
                         onClick = { showConfirm = true },
                         enabled = selected.isNotEmpty(),
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text("Eliminar (${formatBytes(selectedBytes)})", fontSize = 12.sp)
+                        Text("${L10n.t("Eliminar", "Delete", "Excluir")} (${formatBytes(selectedBytes)})", fontSize = 12.sp)
                     }
                 }
             }
@@ -174,7 +183,7 @@ fun DuplicatesScreen(
                 FilterChip(
                     selected = activeFilter == cat,
                     onClick = { activeFilter = cat },
-                    label = { Text(cat, fontSize = 12.sp) },
+                    label = { Text(L10n.fileTypeLabel(cat), fontSize = 12.sp) },
                 )
             }
         }
@@ -256,8 +265,16 @@ fun DuplicatesScreen(
     if (showConfirm) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
-            title = { Text("Eliminar copias repetidas") },
-            text = { Text("Se eliminarán ${selected.size} archivos (${formatBytes(selectedBytes)}) permanentemente.") },
+            title = { Text(L10n.t("Eliminar copias repetidas", "Delete duplicate copies", "Excluir cópias duplicadas")) },
+            text = {
+                Text(
+                    L10n.t(
+                        "Se eliminarán ${selected.size} archivos (${formatBytes(selectedBytes)}) permanentemente.",
+                        "${selected.size} files (${formatBytes(selectedBytes)}) will be permanently deleted.",
+                        "${selected.size} arquivos (${formatBytes(selectedBytes)}) serão excluídos permanentemente.",
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -266,11 +283,11 @@ fun DuplicatesScreen(
                         showConfirm = false
                     },
                 ) {
-                    Text("Eliminar", color = cs.error)
+                    Text(L10n.t("Eliminar", "Delete", "Excluir"), color = cs.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirm = false }) { Text("Cancelar") }
+                TextButton(onClick = { showConfirm = false }) { Text(L10n.t("Cancelar", "Cancel", "Cancelar")) }
             },
         )
     }
@@ -310,7 +327,7 @@ fun AppsScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Buscar app (${apps.size})...", fontSize = 13.sp) },
+                placeholder = { Text("${L10n.t("Buscar app", "Search apps", "Buscar app")} (${apps.size})...", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 shape = RoundedCornerShape(8.dp),
@@ -319,7 +336,7 @@ fun AppsScreen(
             FilterChip(
                 selected = !sortByName,
                 onClick = { sortByName = false },
-                label = { Text("Peso", fontSize = 12.sp) },
+                label = { Text(L10n.t("Peso", "Size", "Tamanho"), fontSize = 12.sp) },
             )
             FilterChip(
                 selected = sortByName,
@@ -423,37 +440,45 @@ fun HardwareScreen(
 
     val cards = listOf<@Composable (Modifier) -> Unit>(
         { mod ->
-            HwCard(mod, "DISPOSITIVO Y SISTEMA", "${report.manufacturer} ${report.model}",
-                "Android ${report.androidVersion} (API ${report.sdkInt}) · Parche ${report.securityPatch}")
+            HwCard(
+                mod,
+                L10n.t("DISPOSITIVO Y SISTEMA", "DEVICE & SYSTEM", "DISPOSITIVO E SISTEMA"),
+                "${report.manufacturer} ${report.model}",
+                "Android ${report.androidVersion} (API ${report.sdkInt}) · ${L10n.t("Parche", "Patch", "Patch")} ${report.securityPatch}",
+            )
         },
         { mod ->
-            HwCard(mod, "PROCESADOR Y PANTALLA", "${report.cpuCores} núcleos · ${report.screenResolution}",
-                "${report.refreshRateHz} Hz · ${report.screenDpi} dpi · ${report.cpuAbis}")
+            HwCard(
+                mod,
+                L10n.t("PROCESADOR Y PANTALLA", "CPU & DISPLAY", "PROCESSADOR E TELA"),
+                "${report.cpuCores} ${L10n.t("núcleos", "cores", "núcleos")} · ${report.screenResolution}",
+                "${report.refreshRateHz} Hz · ${report.screenDpi} dpi · ${report.cpuAbis}",
+            )
         },
         { mod ->
             HwProgressCard(
                 mod,
-                "MEMORIA RAM",
+                L10n.t("MEMORIA RAM", "RAM MEMORY", "MEMÓRIA RAM"),
                 "${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)}",
-                "${formatBytes(report.freeRamBytes)} libres (${(ramPct * 100).toInt()}% usado)",
+                "${formatBytes(report.freeRamBytes)} ${L10n.t("libres", "free", "livres")} (${(ramPct * 100).toInt()}% ${L10n.t("usado", "used", "usado")})",
                 ramPct,
             )
         },
         { mod ->
             HwProgressCard(
                 mod,
-                "ALMACENAMIENTO",
+                L10n.t("ALMACENAMIENTO", "STORAGE", "ARMAZENAMENTO"),
                 "${formatBytes(report.usedStorageBytes)} / ${formatBytes(report.totalStorageBytes)}",
-                "${formatBytes(report.freeStorageBytes)} libres (${(stPct * 100).toInt()}% usado)",
+                "${formatBytes(report.freeStorageBytes)} ${L10n.t("libres", "free", "livres")} (${(stPct * 100).toInt()}% ${L10n.t("usado", "used", "usado")})",
                 stPct,
             )
         },
         { mod ->
             HwCard(
                 mod,
-                "BATERÍA",
+                L10n.t("BATERÍA", "BATTERY", "BATERIA"),
                 "${report.batteryPercent}% · ${report.batteryStatus}",
-                "Salud: ${report.batteryHealth} · ${String.format("%.1f °C", report.batteryTempC)} · ${String.format("%.2f V", report.batteryVoltageV)}",
+                "${L10n.t("Salud", "Health", "Saúde")}: ${report.batteryHealth} · ${String.format("%.1f °C", report.batteryTempC)} · ${String.format("%.2f V", report.batteryVoltageV)}",
             )
         },
     )
@@ -481,7 +506,7 @@ fun HardwareScreen(
         ) {
             Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Compartir / Exportar reporte de hardware", fontSize = 12.sp)
+            Text(L10n.t("Compartir / Exportar reporte de hardware", "Share / Export hardware report", "Compartilhar / Exportar relatório de hardware"), fontSize = 12.sp)
         }
 
         if (isWideScreen) {
@@ -512,15 +537,20 @@ fun HardwareScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("WEIGHT PARA ANDROID · v${AppUpdater.CURRENT_VERSION}", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
+                        Text("WEIGHT · v${AppUpdater.CURRENT_VERSION}", fontSize = 11.sp, color = cs.onSurfaceVariant, letterSpacing = 0.6.sp)
                         Text(
-                            if (isPro) "Weight Pro activo" else "Versión gratuita",
+                            if (isPro) L10n.t("Weight Pro activo", "Weight Pro active", "Weight Pro ativo")
+                            else L10n.t("Versión gratuita", "Free edition", "Versão gratuita"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (isPro) "Todas las herramientas desbloqueadas de por vida."
-                            else "Desbloquea Mapa Treemap y limpieza en 1 toque de repetidos ($proPriceLabel).",
+                            if (isPro) L10n.t("Todas las herramientas desbloqueadas de por vida.", "All tools unlocked for life.", "Todas as ferramentas desbloqueadas para sempre.")
+                            else L10n.t(
+                                "Desbloquea Mapa Treemap y limpieza en 1 toque de repetidos ($proPriceLabel).",
+                                "Unlock Treemap & one-tap duplicate cleanup ($proPriceLabel).",
+                                "Desbloqueie Mapa Treemap e limpeza em 1 toque de duplicados ($proPriceLabel).",
+                            ),
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                         )
@@ -531,10 +561,10 @@ fun HardwareScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Button(onClick = onRequestPro, shape = RoundedCornerShape(8.dp)) {
-                                Text("Ir a Pro", fontSize = 12.sp)
+                                Text(L10n.t("Ir a Pro", "Go Pro", "Ir para Pro"), fontSize = 12.sp)
                             }
                             TextButton(onClick = onRestorePro) {
-                                Text("Restaurar", fontSize = 11.sp)
+                                Text(L10n.t("Restaurar", "Restore", "Restaurar"), fontSize = 11.sp)
                             }
                         }
                     }

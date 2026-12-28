@@ -32,12 +32,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cris7ianback.weight.core.*
 
-enum class DiskViewMode(val label: String) {
-    BROWSE("Carpetas"),
-    TREEMAP("Mapa"),
-    TOP100("Top 100"),
-    OLD("Olvidados"),
-    EMPTY("Vacías"),
+enum class DiskViewMode(val es: String, val en: String, val pt: String) {
+    BROWSE("Carpetas", "Folders", "Pastas"),
+    TREEMAP("Mapa", "Map", "Mapa"),
+    TOP100("Top 100", "Top 100", "Top 100"),
+    OLD("Olvidados", "Old files", "Antigos"),
+    EMPTY("Vacías", "Empty", "Vazias"),
+    ;
+
+    val label: String get() = L10n.t(es, en, pt)
 }
 
 private data class TmRect(val item: ItemView, val x: Float, val y: Float, val w: Float, val h: Float)
@@ -104,9 +107,13 @@ fun StorageScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(28.dp))
-                    Text("Permiso de almacenamiento", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L10n.t("Permiso de almacenamiento", "Storage permission", "Permissão de armazenamento"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Weight necesita acceso a todos los archivos para calcular qué carpetas y archivos ocupan más espacio en tu dispositivo.",
+                        L10n.t(
+                            "Weight necesita acceso a todos los archivos para calcular qué carpetas y archivos ocupan más espacio en tu dispositivo.",
+                            "Weight needs all-files access to calculate which folders and files use the most space on your device.",
+                            "O Weight precisa de acesso a todos os arquivos para calcular quais pastas e arquivos ocupam mais espaço no dispositivo.",
+                        ),
                         fontSize = 13.sp,
                         color = cs.onSurfaceVariant,
                     )
@@ -115,7 +122,7 @@ fun StorageScreen(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Conceder permiso")
+                        Text(L10n.t("Conceder permiso", "Grant permission", "Conceder permissão"))
                     }
                 }
             }
@@ -171,7 +178,7 @@ fun StorageScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Almacenamiento interno", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                        Text(L10n.t("Almacenamiento interno", "Internal storage", "Armazenamento interno"), fontSize = 12.sp, color = cs.onSurfaceVariant)
                         Text(
                             "${formatBytes(usedSt)} / ${formatBytes(totalSt)}",
                             fontSize = 17.sp,
@@ -180,7 +187,7 @@ fun StorageScreen(
                         )
                     }
                     Text(
-                        "${formatBytes(freeSt)} libres",
+                        "${formatBytes(freeSt)} ${L10n.t("libres", "free", "livres")}",
                         fontSize = 12.sp,
                         color = cs.onSurfaceVariant,
                         fontFamily = FontFamily.Monospace,
@@ -204,7 +211,7 @@ fun StorageScreen(
                                 border = BorderStroke(1.dp, cs.outline),
                             ) {
                                 Text(
-                                    "${cat.name} · ${formatBytes(cat.size)}",
+                                    "${L10n.fileTypeLabel(cat.name)} · ${formatBytes(cat.size)}",
                                     fontSize = 11.sp,
                                     color = cs.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -230,8 +237,8 @@ fun StorageScreen(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text(
-                            progress?.let { "${formatBytes(it.scannedBytes)} · ${formatNumber(it.scannedDirs)} carpetas" }
-                                ?: "Escaneando almacenamiento...",
+                            progress?.let { "${formatBytes(it.scannedBytes)} · ${formatNumber(it.scannedDirs)} ${L10n.t("carpetas", "folders", "pastas")}" }
+                                ?: L10n.t("Escaneando almacenamiento...", "Scanning storage...", "Analisando armazenamento..."),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -253,9 +260,9 @@ fun StorageScreen(
         if (scanResult == null && !scanning) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Analiza el espacio de tu teléfono", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(L10n.t("Analiza el espacio de tu teléfono", "Analyze your phone storage", "Analise o espaço do seu celular"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Button(onClick = onStartScan, shape = RoundedCornerShape(8.dp)) {
-                        Text("Escanear ahora")
+                        Text(L10n.t("Escanear ahora", "Scan now", "Analisar agora"))
                     }
                 }
             }
@@ -285,7 +292,7 @@ fun StorageScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Filtrar o buscar (*.mp4, *.apk)...", fontSize = 13.sp) },
+            placeholder = { Text(L10n.t("Filtrar o buscar (*.mp4, *.apk)...", "Filter or search (*.mp4, *.apk)...", "Filtrar ou buscar (*.mp4, *.apk)..."), fontSize = 13.sp) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
             singleLine = true,
             shape = RoundedCornerShape(8.dp),
@@ -343,7 +350,7 @@ fun StorageScreen(
             )
             if (rects.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Carpeta vacía", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                    Text(L10n.t("Carpeta vacía", "Empty folder", "Pasta vazia"), color = cs.onSurfaceVariant, fontSize = 13.sp)
                 }
             } else {
                 BoxWithConstraints(
@@ -390,7 +397,7 @@ fun StorageScreen(
             }
         } else if (displayItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Sin resultados", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                Text(L10n.t("Sin resultados", "No results", "Sem resultados"), color = cs.onSurfaceVariant, fontSize = 13.sp)
             }
         } else {
             LazyColumn(
@@ -433,7 +440,7 @@ fun StorageScreen(
                                 val sub = when {
                                     mode != DiskViewMode.BROWSE || searchQuery.trim().startsWith("*.") ->
                                         item.parentDir.removePrefix("/storage/emulated/0").ifEmpty { "/" }
-                                    item.isDir -> "${formatNumber(item.fileCount)} arch · ${formatNumber(item.dirCount)} carp"
+                                    item.isDir -> "${formatNumber(item.fileCount)} ${L10n.t("arch", "files", "arq")} · ${formatNumber(item.dirCount)} ${L10n.t("carp", "dirs", "pastas")}"
                                     else -> formatDate(item.lastModified)
                                 }
                                 Text(
@@ -503,9 +510,15 @@ fun StorageScreen(
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Eliminar elemento") },
+            title = { Text(L10n.t("Eliminar elemento", "Delete item", "Excluir item")) },
             text = {
-                Text("¿Seguro que deseas eliminar \"${target.name}\" (${formatBytes(target.size)}) permanentemente?")
+                Text(
+                    L10n.t(
+                        "¿Seguro que deseas eliminar \"${target.name}\" (${formatBytes(target.size)}) permanentemente?",
+                        "Are you sure you want to permanently delete \"${target.name}\" (${formatBytes(target.size)})?",
+                        "Tem certeza de que deseja excluir \"${target.name}\" (${formatBytes(target.size)}) permanentemente?",
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -514,11 +527,11 @@ fun StorageScreen(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Eliminar", color = cs.error)
+                    Text(L10n.t("Eliminar", "Delete", "Excluir"), color = cs.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancelar") }
+                TextButton(onClick = { pendingDelete = null }) { Text(L10n.t("Cancelar", "Cancel", "Cancelar")) }
             },
         )
     }

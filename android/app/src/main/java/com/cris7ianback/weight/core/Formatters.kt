@@ -24,7 +24,7 @@ fun formatBytes(bytes: Long): String {
     }
 }
 
-fun formatNumber(n: Long): String = NumberFormat.getIntegerInstance(Locale("es", "ES")).format(n)
+fun formatNumber(n: Long): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(n)
 
 fun formatDate(epochMillis: Long): String {
     if (epochMillis <= 0L) return "—"
@@ -55,7 +55,7 @@ fun openFileWithSystem(context: Context, path: String) {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "Abrir con"))
+        context.startActivity(Intent.createChooser(intent, L10n.t("Abrir con", "Open with", "Abrir com")))
     } catch (_: Exception) {
     }
 }

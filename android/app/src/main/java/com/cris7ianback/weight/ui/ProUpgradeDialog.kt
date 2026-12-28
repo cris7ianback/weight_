@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cris7ianback.weight.core.L10n
 
 @Composable
 fun ProUpgradeDialog(
@@ -24,10 +25,26 @@ fun ProUpgradeDialog(
 ) {
     val cs = MaterialTheme.colorScheme
     val features = listOf(
-        "Mapa visual interactivo (Treemap) del almacenamiento",
-        "Limpieza en 1 toque de repetidos (Conservar 1 de c/u)",
-        "Apoyas el desarrollo independiente de Weight",
-        "Pago único de por vida · Sin suscripciones ni anuncios",
+        L10n.t(
+            "Mapa visual interactivo (Treemap) del almacenamiento",
+            "Interactive visual storage map (Treemap)",
+            "Mapa visual interativo (Treemap) do armazenamento",
+        ),
+        L10n.t(
+            "Limpieza en 1 toque de repetidos (Conservar 1 de c/u)",
+            "One-tap duplicate cleanup (Keep 1 of each)",
+            "Limpeza em 1 toque de duplicados (Manter 1 de cada)",
+        ),
+        L10n.t(
+            "Apoyas el desarrollo independiente de Weight",
+            "Support independent development of Weight",
+            "Apoie o desenvolvimento independente do Weight",
+        ),
+        L10n.t(
+            "Pago único de por vida · Sin suscripciones ni anuncios",
+            "One-time lifetime unlock · No subscriptions or ads",
+            "Pagamento único vitalício · Sem assinaturas nem anúncios",
+        ),
     )
 
     AlertDialog(
@@ -42,7 +59,7 @@ fun ProUpgradeDialog(
                 Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, modifier = Modifier.size(22.dp))
                 Column {
                     Text("Weight Pro", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Desbloqueo permanente · $priceLabel", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                    Text("${L10n.t("Desbloqueo permanente", "Lifetime unlock", "Desbloqueio vitalício")} · $priceLabel", fontSize = 11.sp, color = cs.onSurfaceVariant)
                 }
             }
         },
@@ -84,16 +101,16 @@ fun ProUpgradeDialog(
                 onClick = onPurchase,
                 shape = RoundedCornerShape(8.dp),
             ) {
-                Text("Desbloquear ($priceLabel)", fontSize = 12.sp)
+                Text("${L10n.t("Desbloquear", "Unlock", "Desbloquear")} ($priceLabel)", fontSize = 12.sp)
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onRestore) {
-                    Text("Restaurar", fontSize = 12.sp)
+                    Text(L10n.t("Restaurar", "Restore", "Restaurar"), fontSize = 12.sp)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Cerrar", fontSize = 12.sp)
+                    Text(L10n.t("Cerrar", "Close", "Fechar"), fontSize = 12.sp)
                 }
             }
         },
