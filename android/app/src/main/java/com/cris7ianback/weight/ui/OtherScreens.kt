@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
@@ -517,50 +518,63 @@ fun HardwareScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            L10n.t("OPTIMIZAR RAM Y PROCESOS", "RAM & PROCESS OPTIMIZER", "OTIMIZAR RAM E PROCESSOS"),
-                            fontSize = 11.sp,
-                            color = cs.onSurfaceVariant,
-                            letterSpacing = 0.6.sp,
-                        )
-                        Text(
-                            "${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)} (${(ramPct * 100).toInt()}%)",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            if (!optimizingRam) {
-                                scope.launch {
-                                    optimizingRam = true
-                                    try {
-                                        ramOptResult = DeviceInspector.optimizeRamAndBackgroundProcesses(context)
-                                        onRefreshHardware()
-                                    } finally {
-                                        optimizingRam = false
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !optimizingRam,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(
-                            if (optimizingRam) L10n.t("Optimizando...", "Optimizing...", "Otimizando...")
-                            else L10n.t("Optimizar RAM", "Optimize RAM", "Otimizar RAM"),
-                            fontSize = 12.sp,
-                        )
-                    }
+                    Text(
+                        L10n.t("OPTIMIZAR RAM Y PROCESOS", "RAM & PROCESS OPTIMIZER", "OTIMIZAR RAM E PROCESSOS"),
+                        fontSize = 11.sp,
+                        color = cs.onSurfaceVariant,
+                        letterSpacing = 0.6.sp,
+                    )
+                    Text(
+                        "${(ramPct * 100).toInt()}% ${L10n.t("usado", "used", "usado")}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
+                Text(
+                    "${formatBytes(report.usedRamBytes)} / ${formatBytes(report.totalRamBytes)}",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                )
                 LinearProgressIndicator(
                     progress = { ramPct },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)),
                     color = cs.primary,
                     trackColor = cs.surfaceVariant,
                 )
+                Button(
+                    onClick = {
+                        if (!optimizingRam) {
+                            scope.launch {
+                                optimizingRam = true
+                                try {
+                                    ramOptResult = DeviceInspector.optimizeRamAndBackgroundProcesses(context)
+                                    onRefreshHardware()
+                                } finally {
+                                    optimizingRam = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !optimizingRam,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                ) {
+                    if (optimizingRam) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = cs.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(L10n.t("Optimizando RAM...", "Optimizing RAM...", "Otimizando RAM..."), fontSize = 13.sp)
+                    } else {
+                        Icon(Icons.Outlined.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(L10n.t("Optimizar RAM", "Optimize RAM", "Otimizar RAM"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 val opt = ramOptResult
                 if (opt != null) {
                     val freedTxt = if (opt.freedBytes > 1024L * 1024L) {

@@ -23,7 +23,7 @@ data class AndroidAppUpdate(
 )
 
 object AppUpdater {
-    const val CURRENT_VERSION = "1.4.0"
+    const val CURRENT_VERSION = "1.4.1"
     private const val RELEASES_URL = "https://api.github.com/repos/cris7ianback/weight_/releases?per_page=10"
 
     private fun compareSemver(a: String, b: String): Int {
